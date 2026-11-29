@@ -19,6 +19,8 @@ BUNDLED_ASSETS = (
     "scripts/check_factory_readiness.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/specialist_models.py",
+    "scripts/factory_workflow.py",
+    ".github/hooks/factory-workflow.json",
 )
 
 _modules = {}

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "UserPromptSubmit": [
+      { "type": "command", "command": "python scripts/factory_workflow.py hook userprompt", "timeout": 10 }
+    ],
+    "SubagentStart": [
+      { "type": "command", "command": "python scripts/factory_workflow.py hook subagent-start", "timeout": 10 }
+    ],
+    "SubagentStop": [
+      { "type": "command", "command": "python scripts/factory_workflow.py hook subagent-stop", "timeout": 10 }
+    ],
+    "preToolUse": [
+      { "type": "command", "command": "python scripts/factory_workflow.py hook pretool", "timeoutSec": 10 }
+    ]
+  }
+}

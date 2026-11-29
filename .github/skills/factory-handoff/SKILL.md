@@ -48,6 +48,8 @@ Never convert unavailable evidence into a positive claim. Label work as a separa
 
 ## Completion
 
+Workflow evidence is recorded with `python scripts/factory_workflow.py`: the tool, not an agent's claim, supplies exit statuses (`run`), change hashes, and PASS, INCOMPLETE, or BLOCKED verdicts (`task`, `validate`). Specialists run verification through `run`, provide the intended check with `--check` and affected paths with `--paths`, and report RUN ids. A `qa` record requires `--inspected` with the artifacts named by the QA report. A reviewer reads the packet path it is given and names it. Hooks add runtime checks only where the Copilot runtime loads and honours them; otherwise the commands validate after the fact and enforce nothing.
+
 Do not mark a delegated task complete until the specialist has finished and returned its result (confirmed with `list_agents` or `read_agent`), the actual changed files have been inspected against the approved scope and the Git baseline, and the required verification has completed successfully. Otherwise leave it pending, partial, or blocked and say why; unexpected or overlapping changes are reported immediately. A planned or described check is not completed verification.
 
 A feature is not fully verified or production-ready without a completed QA assessment or an explicit, owner-approved exception recorded in the report; unfinished QA is reported as unfinished. This is a gate on the claim, not a fixed sequence of specialists.

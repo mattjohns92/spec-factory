@@ -49,6 +49,8 @@ MANAGED_FILES = (
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_workflow.py",
+    ".github/hooks/factory-workflow.json",
 )
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 

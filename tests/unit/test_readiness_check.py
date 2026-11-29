@@ -743,7 +743,8 @@ class InstalledModeTests(unittest.TestCase):
         self.runner = InstalledRunner()
         for relative in readiness.MANAGED_FILES:
             if not (self.root / relative).exists():
-                self.write(relative, f"# {relative}\n")
+                shipped = REPOSITORY_ROOT / relative
+                self.write(relative, shipped.read_text(encoding="utf-8") if relative.endswith(".json") else f"# {relative}\n")
         self.write_manifest()
 
     def manifest_files(self):
@@ -774,7 +775,7 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 9)
+        self.assertEqual(len(readiness.MANAGED_FILES), 11)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()

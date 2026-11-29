@@ -1,4 +1,5 @@
 import argparse
+import importlib
 import json
 import os
 from pathlib import Path
@@ -187,6 +188,26 @@ def cmd_status(arguments):
     return 0
 
 
+def _open_blocker(config_path, role):
+    """Inside an installation, record the unresolved model as a blocking owner decision."""
+    root = Path(__file__).resolve().parent.parent
+    if Path(config_path) != DEFAULT_CONFIG or (root / "pyproject.toml").is_file():
+        return
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        try:
+            workflow = importlib.import_module("factory_workflow")
+        finally:
+            sys.path.pop(0)
+        workflow.open_decision(
+            root, f"model-unresolved-{role}",
+            f"The {role} specialist has no runtime model identifier configured.",
+            options=["owner provides the runtime model identifier", "owner explicitly authorizes direct implementation"],
+        )
+    except Exception:  # noqa: BLE001 - recording the blocker must never break resolve
+        pass
+
+
 def cmd_resolve(arguments):
     config = load_config(arguments.config)
     model, source = resolve_role(config, arguments.role)
@@ -194,10 +215,18 @@ def cmd_resolve(arguments):
         tier = PRESETS[config["preset"]][arguments.role]
         print(
             f"{arguments.role}: unresolved (no override and tier '{tier}' of preset "
-            f"'{config['preset']}' has no model ID); set one with set-shared, set-tier, or set-override",
+            f"'{config['preset']}' has no model ID); set one with set-shared, set-tier, or set-override. "
+            "This is a blocking owner decision: stop and ask the owner; do not choose another approach.",
             file=sys.stderr,
         )
+        _open_blocker(arguments.config, arguments.role)
         return EXIT_UNRESOLVED
+    if re.search(r"[ ()]", model):
+        print(
+            f"warning: '{model}' looks like a display label, not a runtime model identifier; the runtime "
+            "may reject it. Confirm the identifier with the owner before delegating.",
+            file=sys.stderr,
+        )
     print(model)
     return 0
 

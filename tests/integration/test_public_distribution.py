@@ -45,8 +45,10 @@ ASSET_FILES = (
     ".github/agents/engineer.agent.md",
     ".github/agents/factory-lead.agent.md",
     ".github/agents/qa-engineer.agent.md",
+    ".github/hooks/factory-workflow.json",
     ".github/skills/factory-handoff/SKILL.md",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_workflow.py",
     "scripts/install_factory.py",
     "scripts/specialist_models.py",
     "scripts/upgrade_factory.py",
@@ -69,7 +71,7 @@ SDIST_MEMBERS = (
     | {f"{SDIST_PREFIX}src/specfactory/{name}" for name in CODE_MODULES}
     | {f"{SDIST_PREFIX}src/specfactory/assets/{name}" for name in ASSET_FILES}
 )
-# The nine files the engine installs into a project (install_factory.py itself is never installed).
+# The eleven files the engine installs into a project (install_factory.py itself is never installed).
 MANAGED = (
     ".github/agents/factory-lead.agent.md",
     ".github/agents/architect.agent.md",
@@ -80,6 +82,8 @@ MANAGED = (
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_workflow.py",
+    ".github/hooks/factory-workflow.json",
 )
 MANIFEST = ".github/software-factory/install-manifest.json"
 PREFERENCES = ".factory/model-preferences.json"
@@ -88,7 +92,7 @@ INSTALLED = set(MANAGED) | {MANIFEST}
 
 NAME_DENYLIST = re.compile(
     r"software_factory|(^|/)\.specify(/|$)|(^|/)specs(/|$)|(^|/)tests?(/|$)|(^|/)\.factory(/|$)|"
-    r"model-preferences|policy|hooks?(/|\.|$)|sandbox|settings\.local|run_engineer|speckit\.|"
+    r"model-preferences|policy|sandbox|settings\.local|run_engineer|speckit\.|"
     r"(^|/)\.git(/|$)|(^|/)dist(/|$)|(^|/)distributions(/|$)|\.venv|__pycache__|\.py[co]$",
     re.IGNORECASE,
 )

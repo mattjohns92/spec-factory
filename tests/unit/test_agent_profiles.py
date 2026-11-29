@@ -422,6 +422,20 @@ class FallbackParserTests(unittest.TestCase):
                 self.assertIn(UNSUPPORTED, matching[0])
                 self.assertIn("install PyYAML", matching[0])
 
+    def test_inline_agent_hooks_flow_mapping_parses_identically_with_and_without_pyyaml(self):
+        lead = (REPOSITORY_ROOT / ".github" / "agents" / "factory-lead.agent.md").read_text(encoding="utf-8")
+        with_yaml, findings_yaml = self.parse(".github/agents/factory-lead.agent.md", lead, use_yaml=True)
+        without, findings_fallback = self.parse(".github/agents/factory-lead.agent.md", lead, use_yaml=False)
+        self.assertEqual((findings_yaml, findings_fallback), ([], []))
+        self.assertEqual(with_yaml, without)
+        self.assertEqual(without["hooks"]["PreToolUse"][0]["timeout"], 10)
+
+    def test_malformed_or_non_json_flow_mappings_are_unsupported_in_the_fallback(self):
+        for line in ('hooks: {"a": }', "hooks: {a: 1}", 'hooks: {"a": 1.5}', 'hooks: {"a": true}', 'hooks: {"a": null}'):
+            with self.subTest(line=line):
+                _, findings = self.parse("x.agent.md", f"---\nname: X\ndescription: Y\n{line}\n---\n", use_yaml=False)
+                self.assertTrue(any(UNSUPPORTED in finding for finding in findings), findings)
+
     def test_unsupported_syntax_never_passes_silently(self):
         self.write_profile("architect.agent.md", "name: A\n# comment\ndescription: d")
         findings = self.fallback_findings()

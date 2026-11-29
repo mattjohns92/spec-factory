@@ -28,7 +28,7 @@ MANIFEST = readiness.MANIFEST_PATH
 PREFERENCES = readiness.PREFERENCES_PATH
 WORKSPACE_INDEX = readiness.WORKSPACE_MANIFEST_PATH
 OLD_VERSION = "specfactory-0.1.1"
-BUNDLED_VERSION = "specfactory-0.1.4"
+BUNDLED_VERSION = "specfactory-0.1.5"
 
 
 class UpgradeCase(unittest.TestCase):
@@ -150,7 +150,7 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
             manifest["files"], {r: installer.fingerprint(self.source(r)) for r in MANAGED}
         )
         self.assertIn(f"Installed: {OLD_VERSION}", output)
-        self.assertIn("Plan: 9 replace, 0 add, 0 unchanged, 0 locally modified, 0 conflict", output)
+        self.assertIn("Plan: 11 replace, 0 add, 0 unchanged, 0 locally modified, 0 conflict", output)
         self.assertEqual(self.readiness.calls, [str(self.root)])
         changed = {p for p, h in self.snapshot(self.root).items() if before.get(p) != h}
         outside = {p for p in changed if not p.startswith(".factory/upgrade-backups/")}
@@ -214,6 +214,28 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
         self.assertNotIn("upgrade-backups", status)
         self.assertEqual(len(self.backups(self.root)), 1)
         self.assertTrue(str(self.backups(self.root)[0]).startswith(str(self.root / ".git")))
+
+    def test_upgrading_a_release_without_the_workflow_files_adds_them_and_keeps_everything_else(self):
+        new = ("scripts/factory_workflow.py", ".github/hooks/factory-workflow.json")
+        manifest = json.loads((self.root / MANIFEST).read_text(encoding="utf-8"))
+        for relative in new:
+            (self.root / relative).unlink()
+            del manifest["files"][relative]
+        (self.root / MANIFEST).write_bytes(installer._manifest_bytes("specfactory-0.1.4", manifest["files"]))
+        (self.root / ".github" / "hooks").rmdir()
+        outside = self.root / "notes.txt"
+        outside.write_text("unrelated\n", encoding="utf-8")
+
+        code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 0, output)
+        for relative in new:
+            self.assertIn(f"[add]", output)
+            self.assertEqual((self.root / relative).read_bytes(), self.source(relative))
+        self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "unrelated\n")
+        recorded = json.loads((self.root / MANIFEST).read_text(encoding="utf-8"))["files"]
+        self.assertEqual(set(recorded), set(MANAGED))
 
     def test_line_ending_only_differences_are_not_local_customization(self):
         relative = MANAGED[0]

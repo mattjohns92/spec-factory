@@ -21,7 +21,7 @@ SOURCE_FOR_ASSET = {
 }
 FORBIDDEN = re.compile(
     r"software_factory|\.specify|(^|/)specs(/|$)|(^|/)tests?(/|$)|\.factory|model-preferences|"
-    r"policy|hook|sandbox|settings\.local|run_engineer|speckit|\.git(/|$)|(^|/)dist(/|$)",
+    r"policy|sandbox|settings\.local|run_engineer|speckit|\.git(/|$)|(^|/)dist(/|$)",
     re.IGNORECASE,
 )
 
@@ -66,6 +66,7 @@ class BundledAssetTests(unittest.TestCase):
             scripts,
             [
                 "scripts/check_factory_readiness.py",
+                "scripts/factory_workflow.py",
                 "scripts/install_factory.py",
                 "scripts/specialist_models.py",
                 "scripts/upgrade_factory.py",
@@ -93,6 +94,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/engineer.agent.md",
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
+                ".github/hooks/factory-workflow.json",
                 ".github/skills/factory-handoff/SKILL.md",
             ],
         )
@@ -205,8 +207,8 @@ class DistributionMetadataTests(unittest.TestCase):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("uvx --from", readme)
         self.assertIn(
-            "github.com/mattjohns92/spec-factory/releases/download/v0.1.4/"
-            "specfactory-0.1.4-py3-none-any.whl",
+            "github.com/mattjohns92/spec-factory/releases/download/v0.1.5/"
+            "specfactory-0.1.5-py3-none-any.whl",
             readme,
         )
         self.assertIn("specfactory init --dry-run", readme)

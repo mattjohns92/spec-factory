@@ -26,6 +26,10 @@ Run the full product and distribution suite before release:
 python -m unittest discover -s tests -t .
 ```
 
+Every recorded verification run must identify its intended check with `--check` and its affected repository paths with `--paths`. These fields document the claim and scope only: a zero exit status does not establish that the command meaningfully tested the task. Reviewers and QA must assess whether the recorded command and output actually support the claimed behavior.
+
+QA records also require `--inspected` entries from the QA report. The workflow stores these as report-declared artifacts and stores runtime-observed reads separately when event evidence exists; a declared list alone is not proof that those files were read.
+
 Inspect both archives against the tests' explicit file allowlists, record their SHA-256 hashes and build environment, and verify that the sdist can rebuild the same wheel without the checkout. Hatchling always includes `.gitignore` and generated `PKG-INFO` in an sdist; the former is listed explicitly and the latter is backend metadata. Do not include tests, other development-only files, local paths, personal configuration, or the internal release notes in either artifact.
 
 ## Publishing

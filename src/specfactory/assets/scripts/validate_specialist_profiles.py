@@ -31,11 +31,30 @@ class _Unsupported(Exception):
     pass
 
 
+def _json_flow_ok(value):
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _json_flow_ok(item) for key, item in value.items())
+    if isinstance(value, list):
+        return all(_json_flow_ok(item) for item in value)
+    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
+
+
 def _fallback_scalar(text):
     # The fallback accepts only what PyYAML parses identically; everything else is unsupported.
     text = (text or "").strip(" ")
     if not text:
         raise _Unsupported
+    if text[0] == "{":
+        # A single-line JSON object (used for inline agent hooks) is also a YAML flow mapping.
+        if _SURROGATE_ESCAPE.search(text):
+            raise _Unsupported
+        try:
+            value = json.loads(text)
+        except ValueError:
+            raise _Unsupported from None
+        if not isinstance(value, dict) or not _json_flow_ok(value):
+            raise _Unsupported
+        return value
     if text[0] == '"' or text[0] == "[":
         if _SURROGATE_ESCAPE.search(text):
             raise _Unsupported
