@@ -35,3 +35,7 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 ## Publishing
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
+
+## Proposed v0.1.5 Release Note Amendment
+
+Do not use v0.1.5 to upgrade. Its automatic replacement can overwrite a concurrent save, and its backup can fail on deep Windows paths. v0.1.6 disables automatic upgrades; fresh installation is supported. Use the [side-by-side migration instructions](README.md#upgrading-an-existing-installation) and keep the original installation. Before release, independently verify no-write refusal, fresh installation, and that recovery reports stranded contents by path without claiming success.

@@ -6,6 +6,10 @@
 
 **Status**: ORIGINAL INSTALLER PLAN IMPLEMENTED AND RECORDED. REVISED PUBLIC-DISTRIBUTION PLAN APPROVED WITH AMENDMENTS (owner, 2026-11-23); implementation authorized within scope. Accepted Feature 002–005 behavior and existing implementation evidence must be preserved. A6 and all publishing/release actions remain unauthorized.
 
+## v0.1.6 Conservative Upgrade Amendment
+
+The owner approved disabling automatic upgrades before any writes. Keep `upgrade` as a compatibility entry point that refuses ordinary requests and supports only interrupted-transaction recovery. Recovery inventories displaced files and unjournaled material before restoration and checks again before marking it complete; unresolved material stays in place and is reported with paths and a nonzero result. The public CLI must propagate that result. Keep fresh `init` unchanged and use the [side-by-side procedure](../../README.md#upgrading-an-existing-installation) to preserve configuration, customizations, child Git histories, and the original installation. No automatic-upgrade redesign or publication is authorized. Verify the focused and full suites, then obtain independent read-only QA.
+
 ## Final Amendments (2026-11-22)
 
 1. **Manifest location**: `.github/software-factory/install-manifest.json`, not inside `.factory/`. Before reporting success the installer verifies with Git that it is not ignored (checked before any write as well; an ignored manifest path is refused). Personal preferences stay in `.factory/model-preferences.json`, locally excluded.

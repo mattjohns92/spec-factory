@@ -6,13 +6,17 @@ the workspace index and child repositories are never written. Consent is collect
 """
 
 import argparse
+from contextlib import contextmanager
 import datetime
+import hashlib
 import importlib
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
+import uuid
 
 _DIRECTORY = Path(__file__).resolve().parent
 sys.path.insert(0, str(_DIRECTORY))
@@ -41,6 +45,12 @@ class _Refused(Exception):
     pass
 
 
+class _DisplacedConflict(_Refused):
+    def __init__(self, message, held):
+        super().__init__(message)
+        self.held = held
+
+
 def _inspect(root, relative):
     """Return (state, reason, data): create (absent), conflict (blocked), or unchanged (regular file)."""
     box = {}
@@ -53,21 +63,98 @@ def _inspect(root, relative):
     return state, reason, box.get("data")
 
 
-def _replace_file(path, data):
-    """Atomically replace (or create) path; the previous content stays intact until the swap."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    temp = install._temp_name(path)
-    install._remove_leftover_temp(temp)
+def _identity(info):
+    return [info.st_dev, info.st_ino, info.st_mtime_ns]
+
+
+def _extended_path(path):
+    if os.name == "nt" and not path.startswith("\\\\?\\"):
+        return "\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path
+    return path
+
+
+def _publish_exclusive(source, path):
+    if os.name == "nt":
+        os.rename(source, path)
+    else:
+        os.link(source, path)
+
+
+def _displace(path, directory, relative, matches, publish):
+    """Keep the actual file moved away from the destination, not a prior copy."""
+    name = relative.replace("/", "_")
+    held = os.path.join(directory, "displaced", f"{name}.{uuid.uuid4().hex}")
+    os.makedirs(os.path.dirname(held), exist_ok=True)
+    os.rename(path, held)
+    try:
+        info = os.lstat(held)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("the displaced path is not a regular file")
+        with open(held, "rb") as handle:
+            if not matches(handle.read(), info):
+                raise OSError("the displaced file no longer matches the approved state")
+        if publish is not None:
+            _publish_exclusive(publish, path)
+    except BaseException as error:
+        try:
+            _publish_exclusive(held, path)
+        except OSError:
+            raise _DisplacedConflict(
+                f"recovery conflict: {relative} changed or could not be published; "
+                f"the displaced file is preserved at {held}. The destination was not overwritten.", held,
+            ) from error
+        if not isinstance(error, Exception):
+            raise
+        raise _Refused(f"recovery conflict: {relative} changed or could not be published; the displaced file was restored at {path} ({error})") from error
+
+
+def _replace_file(path, data, *, check=None, create=False, displace=None):
+    """Stage bytes, then publish without discarding a managed destination."""
+    path = _extended_path(path)
+    parent = os.path.dirname(path)
+    os.makedirs(parent, exist_ok=True)
+    temp = os.path.join(parent, f".sf-upgrade-{uuid.uuid4().hex}")
     fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | install._O_BINARY, 0o666)
     try:
         install._write_all(fd, data)
-        os.replace(temp, path)
-    except BaseException:
+        identity = _identity(os.stat(temp))
+        if check is not None:
+            check()
+        if create:
+            _publish_exclusive(temp, path)
+        elif displace is not None:
+            _displace(path, *displace, temp)
+        else:
+            os.replace(temp, path)
+        return identity
+    finally:
         try:
             os.unlink(temp)
         except OSError:
             pass
-        raise
+
+
+@contextmanager
+def _transaction_lock(base):
+    try:
+        os.makedirs(base, exist_ok=True)
+        handle = open(os.path.join(base, ".lock"), "a+b")
+    except OSError as error:
+        raise _Refused(f"the upgrade lock could not be opened ({error})") from error
+    with handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise _Refused(f"the upgrade lock is unavailable; another upgrade or recovery may be active ({error})") from error
+        yield
 
 
 def _load_manifest(root):
@@ -118,6 +205,9 @@ def _backup_base(root, runner):
             return None, f"the Git directory could not be found ({error})"
         base = os.path.join(os.path.realpath(completed.stdout.strip()), "software-factory-upgrade-backups")
         checks = (base,)
+    if os.name == "nt" and not base.startswith("\\\\?\\"):
+        base = _extended_path(base)
+        checks = (*checks[:-1], base)
     for path in checks:
         problem = install._ancestor_problem(path)
         if problem not in (None, "absent"):
@@ -126,21 +216,30 @@ def _backup_base(root, runner):
 
 
 def _records(base):
-    """Return [(directory, record)] for upgrade records, oldest first; unreadable ones are skipped."""
+    """Return backup directories, retaining unknown records for recovery inspection."""
     found = []
     try:
         names = sorted(os.listdir(base))
-    except OSError:
+    except FileNotFoundError:
         return found
     for name in names:
-        path = os.path.join(base, name, RECORD_NAME)
-        try:
-            with open(path, "rb") as handle:
-                record = json.loads(handle.read().decode("utf-8"))
-        except (OSError, UnicodeError, ValueError):
+        directory = os.path.join(base, name)
+        if name == ".lock":
             continue
-        if isinstance(record, dict) and isinstance(record.get("entries"), list):
-            found.append((os.path.join(base, name), record))
+        path = os.path.join(directory, RECORD_NAME)
+        if install._ancestor_problem(directory) is not None:
+            found.append((directory, None))
+            continue
+        record = None
+        try:
+            if stat.S_ISREG(os.lstat(path).st_mode):
+                with open(path, "rb") as handle:
+                    record = json.loads(handle.read().decode("utf-8"))
+        except (OSError, UnicodeError, ValueError):
+            record = None
+        if not isinstance(record, dict) or not isinstance(record.get("entries"), list):
+            record = None
+        found.append((directory, record))
     return found
 
 
@@ -152,20 +251,139 @@ def _valid_entry(entry):
     )
 
 
-def _restore(root, directory, record):
-    """Put every recorded file back: previous bytes where a backup exists, otherwise remove it."""
-    for entry in reversed(record["entries"]):
-        if not _valid_entry(entry):
-            raise _Refused(f"{RECORD_NAME} contains an unexpected path; restore from {directory} by hand.")
-        path = os.path.join(root, *entry["path"].split("/"))
-        if entry["backup"] is None:
-            try:
-                os.unlink(path)
-            except FileNotFoundError:
-                pass
+def _recovery_inventory(root, base, emit, *, finishing=None):
+    interrupted, unresolved = [], []
+    for directory, record in _records(base):
+        if record is not None and finishing is not None and directory == finishing[0]:
+            record = finishing[1]
+        if record is None or record.get("status") not in ("applying", "complete", "rolled-back"):
+            unresolved.append(os.path.join(directory, RECORD_NAME))
+        elif record["status"] == "applying":
+            interrupted.append((directory, record))
+        if record is not None:
+            unresolved.extend(entry["conflict"] for entry in record["entries"]
+                              if isinstance(entry, dict) and isinstance(entry.get("conflict"), str) and entry["conflict"])
+        if install._ancestor_problem(directory) is not None:
+            unresolved.append(directory)
             continue
-        with open(os.path.join(directory, *entry["backup"].split("/")), "rb") as handle:
-            _replace_file(path, handle.read())
+        expected = {entry["backup"] for entry in record["entries"]
+                    if _valid_entry(entry) and entry["backup"] is not None} if record else set()
+        backup_files = os.path.join(directory, "files")
+        if os.path.lexists(backup_files):
+            pending = [backup_files]
+            while pending:
+                parent = pending.pop()
+                if install._ancestor_problem(parent) is not None:
+                    unresolved.append(parent)
+                    continue
+                for name in sorted(os.listdir(parent)):
+                    path = os.path.join(parent, name)
+                    mode = os.lstat(path).st_mode
+                    relative = os.path.relpath(path, directory).replace(os.sep, "/")
+                    if stat.S_ISDIR(mode):
+                        pending.append(path)
+                    elif not stat.S_ISREG(mode) or relative not in expected:
+                        unresolved.append(path)
+        displaced = os.path.join(directory, "displaced")
+        if os.path.lexists(displaced):
+            if install._ancestor_problem(displaced) is not None:
+                unresolved.append(displaced)
+            else:
+                for name in sorted(os.listdir(displaced)):
+                    path = os.path.join(displaced, name)
+                    if not _resolved_displacement(directory, record, name, path):
+                        unresolved.append(path)
+        unresolved.extend(os.path.join(directory, name) for name in sorted(os.listdir(directory))
+                          if name not in (RECORD_NAME, "files", "displaced"))
+    destinations = [os.path.join(root, *relative.split("/")) for relative in (*MANAGED_FILES, MANIFEST_PATH)]
+    legacy_temps = {install._temp_name(path) for path in destinations}
+    for parent in sorted({os.path.dirname(path) for path in destinations}):
+        if install._ancestor_problem(parent) is None:
+            unresolved.extend(os.path.join(parent, name) for name in sorted(os.listdir(_extended_path(parent)))
+                              if name.startswith(".sf-upgrade-") or os.path.join(parent, name) in legacy_temps)
+    for path in dict.fromkeys(unresolved):
+        emit(f"Recovery conflict: unresolved transaction material at {path}")
+    if unresolved:
+        emit("Compare the live installation with the preserved files before resolving manually.")
+    return interrupted, bool(unresolved)
+
+
+def _resolved_displacement(directory, record, name, path):
+    if not record or record.get("status") not in ("applying", "complete", "rolled-back"):
+        return False
+    if not stat.S_ISREG(os.lstat(path).st_mode):
+        return False
+    for entry in record["entries"]:
+        if not _valid_entry(entry) or not name.startswith(entry["path"].replace("/", "_") + "."):
+            continue
+        if entry.get("conflict"):
+            return False
+        with open(path, "rb") as handle:
+            data = handle.read()
+        written = entry.get("written")
+        if (record["status"] != "applying" and isinstance(written, dict)
+            and written.get("sha256") == hashlib.sha256(data).hexdigest()):
+            return True
+        if entry["backup"] is not None:
+            backup = os.path.join(directory, *entry["backup"].split("/"))
+            try:
+                with open(backup, "rb") as handle:
+                    return handle.read() == data
+            except FileNotFoundError:
+                return False
+    return False
+
+
+def _restore(root, directory, record):
+    """Restore only writes that can still be attributed to this transaction."""
+    if not all(_valid_entry(entry) for entry in record["entries"]):
+        raise _Refused(f"{RECORD_NAME} contains an unexpected path; restore from {directory} by hand.")
+    conflicts = []
+    for entry in reversed(record["entries"]):
+        relative = entry["path"]
+        path = os.path.join(root, *relative.split("/"))
+        if entry.get("conflict"):
+            conflicts.append(f"recovery conflict: compare {relative} with its displaced file at {entry['conflict']} before restoring by hand")
+            continue
+        original = None
+        if entry["backup"] is not None:
+            with open(os.path.join(directory, *entry["backup"].split("/")), "rb") as handle:
+                original = handle.read()
+        state, _, current = _inspect(root, relative)
+        if (state, current) == ("create" if original is None else "unchanged", original):
+            continue
+
+        def matches_owned(current, info):
+            written = entry.get("written") if record.get("version") == 2 else None
+            return (
+                isinstance(written, dict) and info.st_ino and written.get("identity") == _identity(info)
+                and written.get("sha256") == hashlib.sha256(current).hexdigest()
+            )
+
+        def check_owned():
+            state, _, current = _inspect(root, relative)
+            if state == "unchanged":
+                try:
+                    if matches_owned(current, os.lstat(_extended_path(path))):
+                        return
+                except OSError:
+                    pass
+            raise _Refused(f"recovery conflict: {relative} was preserved because ownership or contents changed or could not be verified")
+
+        try:
+            displacement = (directory, relative, matches_owned)
+            if original is None:
+                check_owned()
+                _displace(_extended_path(path), *displacement, None)
+            else:
+                _replace_file(path, original, check=check_owned, displace=displacement)
+        except _DisplacedConflict as error:
+            entry["conflict"] = error.held
+            conflicts.append(str(error))
+        except _Refused as error:
+            conflicts.append(str(error))
+    if conflicts:
+        raise _Refused("; ".join(conflicts))
 
 
 def _set_status(directory, record, status):
@@ -173,11 +391,12 @@ def _set_status(directory, record, status):
     _replace_file(os.path.join(directory, RECORD_NAME), (json.dumps(record, indent=2) + "\n").encode("utf-8"))
 
 
-def _roll_back(root, directory, record, emit):
+def _roll_back(root, directory, record, emit, applied=None, *, inventory=False):
     """Restore the pre-upgrade files, confirm they match the backup, and mark the record rolled back."""
     try:
-        _restore(root, directory, record)
-        for entry in record["entries"]:
+        entries = record["entries"] if applied is None else [entry for entry in record["entries"] if entry["path"] in applied]
+        _restore(root, directory, {**record, "entries": entries})
+        for entry in entries:
             path = os.path.join(root, *entry["path"].split("/"))
             if entry["backup"] is None:
                 restored = not os.path.lexists(path)
@@ -187,14 +406,25 @@ def _roll_back(root, directory, record, emit):
                 restored = _inspect(root, entry["path"])[2] == expected
             if not restored:
                 raise OSError(f"{entry['path']} does not match its backup after restoring")
+        if inventory:
+            _, unresolved = _recovery_inventory(
+                root, os.path.dirname(directory), emit, finishing=(directory, {**record, "status": "rolled-back"}),
+            )
+            if unresolved:
+                raise _Refused("unresolved recovery files were preserved")
         _set_status(directory, record, "rolled-back")
     except BaseException as error:
+        if any(isinstance(entry, dict) and entry.get("conflict") for entry in record["entries"]):
+            try:
+                _set_status(directory, record, "applying")
+            except OSError as journal_error:
+                emit(f"error: the recovery conflict could not be recorded ({journal_error}).")
         emit(
             f"error: rollback did not complete ({type(error).__name__}: {error}). Run "
-            f"`specfactory upgrade --recover`, or copy the files from {directory}\\files back by hand."
+            f"`specfactory upgrade --recover`, or compare the current files with the backup at {directory} before restoring by hand."
         )
         return False
-    emit(f"Rolled back: every file is as before the upgrade. Backup kept at {directory}.")
+    emit(f"Rolled back: applied files were restored. Backup kept at {directory}.")
     return True
 
 
@@ -224,12 +454,12 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
     def emit(text=""):
         print(text, file=stdout)
 
-    parser = argparse.ArgumentParser(description="Upgrade an installed Software Factory to the bundled version.")
+    parser = argparse.ArgumentParser(description="Inspect or recover an interrupted upgrade. Automatic upgrades are disabled in v0.1.6.")
     parser.add_argument("--target", required=True, help="project or workspace root of the installation")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
     parser.add_argument(
         "--replace", action="append", default=[], metavar="PATH",
-        help="approve replacing this locally modified managed file (a backup is kept); repeatable",
+        help="legacy option; does not enable automatic upgrades",
     )
     parser.add_argument("--recover", action="store_true", help="restore the backup of an interrupted upgrade")
     try:
@@ -240,6 +470,12 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
     def refuse(text):
         emit(f"Refused: {text} Nothing was written.")
         return 2
+
+    if not arguments.recover:
+        return refuse(
+            "Automatic upgrades are disabled in v0.1.6. Keep the existing installation and use "
+            "`specfactory init` in a separate location, then migrate approved changes side by side (see the README)."
+        )
 
     given = Path(arguments.target).expanduser()
     if not given.is_dir():
@@ -257,23 +493,42 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
         base, problem = _backup_base(target, runner)
         if problem:
             return refuse(f"the backup location is unusable ({problem}).")
-        interrupted = [item for item in _records(base) if item[1].get("status") == "applying"]
-        if not interrupted:
-            emit("No interrupted upgrade was found; nothing to recover.")
-            return 0
-        directory, record = interrupted[-1]
-        if arguments.dry_run:
-            emit(f"Would restore {len(record['entries'])} file(s) from {directory}.")
-            emit("DRY RUN: nothing was changed.")
-            return 0
+        def recover(preview):
+            interrupted, unresolved = _recovery_inventory(target, base, emit)
+            if unresolved:
+                return 1
+            if len(interrupted) > 1:
+                for directory, _ in interrupted:
+                    emit(f"Recovery conflict: multiple interrupted transactions; inspect {directory} manually.")
+                return 1
+            if not interrupted:
+                emit("No interrupted upgrade was found; nothing to recover.")
+                return 0
+            directory, record = interrupted[0]
+            if preview:
+                emit(f"Would check and restore eligible files from {directory}.")
+                emit("DRY RUN: nothing was changed.")
+                return 0
+            return 0 if _roll_back(target, directory, record, emit, inventory=True) else 1
+
         try:
-            _restore(target, directory, record)
-            _set_status(directory, record, "rolled-back")
+            if arguments.dry_run:
+                return recover(preview=True)
+            if not os.path.lexists(base):
+                return recover(preview=True)
+            with _transaction_lock(base):
+                return recover(preview=False)
         except (OSError, _Refused) as error:
-            emit(f"error: recovery did not complete ({type(error).__name__}: {error}); backup kept at {directory}.")
+            emit(f"error: recovery did not start ({error}).")
             return 1
-        emit(f"Restored {len(record['entries'])} file(s) from {directory}.")
-        return 0
+
+def _legacy_upgrade(target, arguments, runner, emit, refuse, readiness_runner, environment):
+    """Retain the unpublished transaction implementation for internal regression coverage only."""
+    if os.name == "nt":
+        for relative in (*_KNOWN_PATHS, MANIFEST_PATH):
+            path = os.path.join(target, *relative.split("/"))
+            if len(path.encode("utf-16-le", errors="surrogatepass")) // 2 >= 260:
+                return refuse(f"the Windows destination path for {relative} exceeds the supported length; use a shorter target path.")
 
     try:
         manifest, manifest_bytes = _load_manifest(target)
@@ -300,7 +555,7 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
     base, problem = _backup_base(target, runner)
     if problem:
         return refuse(f"the backup location is unusable ({problem}).")
-    interrupted = [item for item in _records(base) if item[1].get("status") == "applying"]
+    interrupted = [item for item in _records(base) if item[1] and item[1].get("status") == "applying"]
     if interrupted:
         return refuse(
             f"an interrupted upgrade was found at {interrupted[-1][0]}; "
@@ -380,9 +635,18 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
         emit("DRY RUN: nothing was changed.")
         return 0
 
-    for relative, action, _, _, current in entries:
-        if action == "unchanged":
-            continue
+    try:
+        with _transaction_lock(base):
+            interrupted = [item for item in _records(base) if item[1] and item[1].get("status") == "applying"]
+            if interrupted:
+                return refuse(f"an interrupted upgrade was found at {interrupted[-1][0]}; run `specfactory upgrade --recover` first.")
+            return _apply(target, base, changes, installed, bundled, emit, readiness_runner, environment)
+    except _Refused as error:
+        return refuse(str(error))
+
+
+def _apply(target, base, changes, installed, bundled, emit, readiness_runner, environment):
+    for relative, _, _, _, current in changes:
         state, _, now = _inspect(target, relative)
         if (state == "create") != (current is None) or (current is not None and now != current):
             emit(f"Refused: {relative} changed during planning; nothing was written. Re-run to plan again.")
@@ -396,7 +660,7 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
         suffix += 1
         directory = os.path.join(base, f"{name}-{suffix}")
     record = {
-        "version": 1, "status": "applying", "from": installed, "to": bundled,
+        "version": 2, "status": "applying", "from": installed, "to": bundled,
         "entries": [
             {"path": relative, "backup": f"files/{relative}" if current is not None else None}
             for relative, _, _, _, current in changes
@@ -414,20 +678,37 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
         return 1
     emit(f"Backup: {directory}")
 
-    # The manifest is the last entry of the plan, so an interrupted run never records unapplied files.
-    ordered = changes
+    applied = set()
     try:
-        for relative, action, _, data, _ in ordered:
+        for entry, (relative, action, _, data, current) in zip(record["entries"], changes):
             _before_apply(relative)
-            _replace_file(os.path.join(target, *relative.split("/")), data)
+            path = os.path.join(target, *relative.split("/"))
+
+            def check_current():
+                state, _, now = _inspect(target, relative)
+                if (state, now) != ("create" if current is None else "unchanged", current):
+                    raise OSError(f"{relative} changed after the backup was made")
+
+            try:
+                identity = _replace_file(
+                    path, data, check=check_current, create=action == "add",
+                    displace=(directory, relative, lambda found, info: found == current),
+                )
+            except _DisplacedConflict as error:
+                applied.add(relative)
+                entry["conflict"] = error.held
+                raise
+            applied.add(relative)
+            entry["written"] = {"identity": identity, "sha256": hashlib.sha256(data).hexdigest()}
+            _set_status(directory, record, "applying")
             emit(f"[{'replaced' if action == 'replace' else 'added'}]".ljust(12) + relative)
-        for relative, _, _, data, _ in ordered:
+        for relative, _, _, data, _ in changes:
             _, _, now = _inspect(target, relative)
             if now != data:
                 raise OSError(f"{relative} did not verify after writing")
     except BaseException as error:
         emit(f"error: the upgrade failed ({type(error).__name__}: {error}); restoring the previous files.")
-        _roll_back(target, directory, record, emit)
+        _roll_back(target, directory, record, emit, applied)
         if isinstance(error, (KeyboardInterrupt, SystemExit)):
             raise
         return 1

@@ -49,26 +49,21 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Upgrading an Existing Installation
 
-To move an installation to v0.1.5, run `upgrade` from the new wheel, at the project root or against the workspace root (`--target <path>`). It reads the installed version and recorded file hashes from `.github/software-factory/install-manifest.json`, so it works for single repositories and Gitless workspaces alike. Upgrade tests cover v0.1.1, v0.1.3 and v0.1.4 manifests.
+**Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save can be overwritten, and deeply nested Windows backups can fail. v0.1.6 refuses automatic upgrades before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by side instead:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory upgrade --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory upgrade
+uvx --from "<path-to-v0.1.6-wheel>" specfactory init --target "C:\work\new-project" --dry-run
+uvx --from "<path-to-v0.1.6-wheel>" specfactory init --target "C:\work\new-project"
 ```
 
-The preview lists each managed file as replace, add, unchanged, locally modified or conflict. Nothing is written without your approval (`--non-interactive --yes` approves without prompting).
+1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
+2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
+3. Preview and run fresh `init` in the new location. Do not copy the old install manifest, workspace inventory, or the managed files wholesale; a project copy that already contains managed files may be refused. Leave the installer-generated manifest and inventory in place.
+4. Compare the old and new Spec Kit configuration, `.factory/model-preferences.json`, custom agents, and other local changes. Migrate only the changes you approve. Keep preferences local and out of Git. Port agent customizations selectively without silently replacing the bundled profiles.
+5. Run `python scripts/check_factory_readiness.py --root .` in the new root. Verify the migrated configuration, Copilot agent discovery, and each child's refs and working-tree state before switching. Keep the original root available so you can switch back without copying over newer work.
 
-- Only the Spec Factory managed files and the install manifest change. `.factory/model-preferences.json` (including model overrides), `.factory/workspace.json`, Spec Kit files, application files and child repositories are never modified.
-- A managed file you edited locally blocks the whole upgrade. Approve replacing it with `--replace <path>` (repeatable; interactive runs ask per file). Your version is kept in the backup.
-- Before any change a backup of the files to be replaced is written. If writing or the final byte-for-byte check fails, the previous files and manifest are restored. The manifest is updated last.
-- The installed readiness check then runs. If it reports a failure in the manifest-integrity or specialist-profile checks, the upgrade is rolled back and the backup is kept. A verdict of "ready with limitations" is a pass: unverified Copilot authentication, sandbox enforcement or live delegation never trigger a rollback. Other readiness failures (for example a missing Specify CLI) are reported and the upgrade is kept, exit status 3.
+For a previously interrupted upgrade, use the v0.1.6 `specfactory upgrade --recover --dry-run --target <original-root>` first. Recovery reports unresolved material by exact path, including unexpected files, directories, or links beside the transaction journal. It preserves those entries, exits nonzero, and does not mark the transaction recovered. Compare live files with `files` and `displaced` under the reported backup (inside the Git directory or `.factory/upgrade-backups` for a workspace). Preserve all versions in a separate location before resolving manually. If the preview finds no conflicts and you choose to restore eligible files, re-run without `--dry-run`; ownership is checked again. Recovery is not a migration step.
 
-Limitations:
-
-- **Interrupted operations:** if a run is killed mid-way (power loss, closed terminal), files may be partly upgraded. The next `specfactory upgrade` refuses to continue until you run `specfactory upgrade --recover`, which restores the previous files from the backup. Rollback is tested with injected failures, not with real power loss.
-- **Persistent backups:** every upgrade leaves its backup in place (inside the project's `.git` directory, or under `.factory/upgrade-backups` in a workspace). Nothing is pruned automatically; delete old backups yourself once satisfied.
-- **Retired files:** a file that a newer release stops managing is left as it is and is not removed.
-- It does not initialize Spec Kit, change Git metadata, or downgrade an installation.
 ### Choose Factory Lead
 
 After installation, open the project folder in VS Code, open Copilot Chat, open the agent picker, and select **Factory Lead**. Factory Lead coordinates work with the installed specialist agents and pauses for your approval of specification and plan steps.

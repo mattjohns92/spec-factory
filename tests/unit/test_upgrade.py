@@ -4,10 +4,12 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
 from pathlib import Path
 from unittest import mock
 
@@ -28,7 +30,7 @@ MANIFEST = readiness.MANIFEST_PATH
 PREFERENCES = readiness.PREFERENCES_PATH
 WORKSPACE_INDEX = readiness.WORKSPACE_MANIFEST_PATH
 OLD_VERSION = "specfactory-0.1.1"
-BUNDLED_VERSION = "specfactory-0.1.5"
+BUNDLED_VERSION = "specfactory-0.1.6"
 
 
 class UpgradeCase(unittest.TestCase):
@@ -103,6 +105,24 @@ class UpgradeCase(unittest.TestCase):
         return path.read_bytes()
 
     def run_upgrade(self, root, *extra, readiness_runner=None):
+        """Use legacy transactions to exercise earlier fixes and create recovery fixtures."""
+        if "--recover" not in extra:
+            stream = io.StringIO()
+            replace = [extra[index + 1] for index, flag in enumerate(extra) if flag == "--replace"]
+
+            def refuse(text):
+                print(f"Refused: {text} Nothing was written.", file=stream)
+                return 2
+
+            code = upgrade._legacy_upgrade(
+                str(root), Namespace(replace=replace, dry_run="--dry-run" in extra),
+                installer._scrubbed(self.runner), lambda text="": print(text, file=stream),
+                refuse, readiness_runner or self.readiness, {"PATH": ""},
+            )
+            return code, stream.getvalue()
+        return self.run_engine(root, *extra, readiness_runner=readiness_runner)
+
+    def run_engine(self, root, *extra, readiness_runner=None):
         stream = io.StringIO()
         code = upgrade.main(
             ["--target", str(root), *extra], runner=self.runner, environment={"PATH": ""},
@@ -127,7 +147,7 @@ class UpgradeCase(unittest.TestCase):
             base = root / ".factory" / "upgrade-backups"
         else:
             base = root / ".git" / "software-factory-upgrade-backups"
-        return sorted(base.iterdir()) if base.is_dir() else []
+        return sorted(path for path in base.iterdir() if path.is_dir()) if base.is_dir() else []
 
 
 class SingleRepositoryUpgradeTests(UpgradeCase):
@@ -136,6 +156,16 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
         self.root = self.make_repo()
         self.install_old(self.root)
         self.preferences = self.write_preferences(self.root)
+
+    def test_direct_upgrade_is_disabled_before_touching_an_existing_installation(self):
+        before = self.snapshot(self.root, skip=())
+        for flags in ((), ("--dry-run",), ("--replace", MANAGED[0])):
+            with self.subTest(flags=flags):
+                code, output = self.run_engine(self.root, *flags)
+                self.assertEqual(code, 2, output)
+                self.assertIn("migrate approved changes side by side", output)
+                self.assertEqual(self.snapshot(self.root, skip=()), before)
+        self.assertEqual(self.readiness.calls, [])
 
     def test_upgrade_replaces_managed_files_and_updates_the_manifest(self):
         before = self.snapshot(self.root)
@@ -283,10 +313,10 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
         self.assertEqual(code, 1, output)
         self.assertEqual(self.snapshot(self.root), before)
 
-    def test_replace_accepts_only_managed_files(self):
+    def test_replace_cannot_enable_an_upgrade(self):
         before = self.snapshot(self.root)
-        for path in (PREFERENCES, MANIFEST, "README.md"):
-            code, output = self.run_upgrade(self.root, "--replace", path)
+        for path in (MANAGED[0], PREFERENCES, MANIFEST, "README.md"):
+            code, output = self.run_engine(self.root, "--replace", path)
             self.assertEqual(code, 2, output)
         self.assertEqual(self.snapshot(self.root), before)
 
@@ -381,10 +411,10 @@ class RefusalTests(UpgradeCase):
         sub = root / "sub"
         sub.mkdir()
         self.assertEqual(self.run_upgrade(sub)[0], 2)
-        self.assertEqual(self.run_upgrade(REPOSITORY_ROOT)[0], 2)
+        self.assertEqual(self.run_engine(REPOSITORY_ROOT, "--recover")[0], 2)
 
     def test_missing_target_is_refused(self):
-        self.assertEqual(self.run_upgrade(self.base / "nope")[0], 2)
+        self.assertEqual(self.run_engine(self.base / "nope", "--recover")[0], 2)
 
     def test_workspace_index_without_a_workspace_manifest_entry_is_refused(self):
         root = self.make_repo()
@@ -448,6 +478,25 @@ class RollbackTests(UpgradeCase):
         self.assertIn("backup could not be written", output)
         self.assert_restored()
 
+    def test_file_appearing_before_add_is_not_discarded(self):
+        relative = MANAGED[2]
+        path = self.root / relative
+        path.unlink()
+        self.before = self.snapshot(self.root)
+
+        def appear(planned):
+            if planned == relative:
+                path.write_bytes(b"new user file\n")
+
+        with mock.patch.object(upgrade, "_before_apply", side_effect=appear):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 1, output)
+        self.assertEqual(path.read_bytes(), b"new user file\n")
+        after = self.snapshot(self.root)
+        del after[relative]
+        self.assertEqual(after, self.before)
+
     def test_a_file_changed_after_planning_is_not_overwritten(self):
         relative = MANAGED[1]
 
@@ -504,6 +553,214 @@ class RollbackTests(UpgradeCase):
         self.assertIn("nothing to recover", output)
         self.assert_restored()
 
+    def test_recovery_reports_stranded_newer_bytes_even_if_live_file_matches_backup(self):
+        relative = MANAGED[0]
+        path = self.root / relative
+        directory = self.root / ".git/software-factory-upgrade-backups/interrupted"
+        original = directory / "files" / relative
+        original.parent.mkdir(parents=True)
+        original.write_bytes(path.read_bytes())
+        journal = directory / "upgrade-record.json"
+        held = directory / "displaced" / (relative.replace("/", "_") + ".unjournaled")
+        held.parent.mkdir()
+        held.write_bytes(b"newer editor save\r\n")
+        before = self.snapshot(self.root, skip=())
+        record = {"version": 2, "entries": [{"path": relative, "backup": f"files/{relative}"}]}
+        for status in ("applying", "rolled-back"):
+            journal.write_text(json.dumps({**record, "status": status}), encoding="utf-8")
+            expected = {**before, journal.relative_to(self.root).as_posix(): hashlib.sha256(journal.read_bytes()).hexdigest()}
+            for flags in ((), ("--dry-run",)):
+                with self.subTest(status=status, flags=flags):
+                    code, output = self.run_engine(self.root, "--recover", *flags)
+                    self.assertEqual(code, 1, output)
+                    self.assertIn(held.name, output)
+                    self.assertNotIn("Rolled back:", output)
+                    after = self.snapshot(self.root, skip=())
+                    after.pop(f"{directory.parent.relative_to(self.root).as_posix()}/.lock", None)
+                    self.assertEqual(after, expected)
+
+    def test_recovery_preserves_unjournaled_file_beside_journal(self):
+        relative = MANAGED[0]
+        directory = self.root / ".git/software-factory-upgrade-backups/interrupted"
+        backup = directory / "files" / relative
+        backup.parent.mkdir(parents=True)
+        backup.write_bytes((self.root / relative).read_bytes())
+        journal = directory / upgrade.RECORD_NAME
+        record = {"version": 2, "status": "applying", "entries": [{"path": relative, "backup": f"files/{relative}"}]}
+        journal.write_text(json.dumps(record), encoding="utf-8")
+        journal_bytes = journal.read_bytes()
+        held = directory / "unjournaled-save.txt"
+        held_bytes = b"newer editor save\r\n"
+        held.write_bytes(held_bytes)
+
+        for flags in (("--dry-run",), ()):
+            with self.subTest(flags=flags):
+                code, output = self.run_engine(self.root, "--recover", *flags)
+                self.assertEqual(code, 1, output)
+                self.assertIn(f"at {upgrade._extended_path(str(held))}\n", output)
+                self.assertEqual(held.read_bytes(), held_bytes)
+                self.assertEqual(journal.read_bytes(), journal_bytes)
+
+        held.rename(self.base / held.name)
+        code, output = self.run_engine(self.root, "--recover", "--dry-run")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(journal.read_bytes(), journal_bytes)
+        code, output = self.run_engine(self.root, "--recover")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(journal.read_bytes())["status"], "rolled-back")
+
+    def test_recovery_reports_missing_journal_and_staging_remnant(self):
+        directory = self.root / ".git/software-factory-upgrade-backups/interrupted"
+        unjournaled = directory / "files/unjournaled.txt"
+        unjournaled.parent.mkdir(parents=True)
+        unjournaled.write_bytes(b"unjournaled backup bytes")
+        temp = (self.root / MANAGED[0]).with_name(".sf-upgrade-unjournaled")
+        temp.write_bytes(b"unresolved staged bytes")
+        code, output = self.run_engine(self.root, "--recover", "--dry-run")
+        self.assertEqual(code, 1, output)
+        self.assertIn("interrupted\\upgrade-record.json" if os.name == "nt" else "interrupted/upgrade-record.json", output)
+        self.assertIn(str(temp), output)
+        self.assertIn(unjournaled.name, output)
+        self.assertEqual(unjournaled.read_bytes(), b"unjournaled backup bytes")
+        self.assertEqual(temp.read_bytes(), b"unresolved staged bytes")
+
+    def test_recovery_preserves_a_file_created_after_interruption(self):
+        relative = MANAGED[2]
+        path = self.root / relative
+        path.unlink()
+        with mock.patch.object(upgrade, "_restore", side_effect=OSError("interrupted")), self.fail_on(relative):
+            self.assertEqual(self.run_upgrade(self.root)[0], 1)
+        path.write_bytes(b"new user file\r\n")
+        expected = hashlib.sha256(path.read_bytes()).hexdigest()
+
+        code, output = self.run_upgrade(self.root, "--recover")
+
+        self.assertTrue(path.is_file(), output)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"recovery conflict: {relative}", output)
+        self.assertEqual((self.root / MANAGED[0]).read_bytes(), f"old {OLD_VERSION} {MANAGED[0]}\n".encode())
+        self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
+
+    def test_edit_while_staging_replacement_aborts_without_overwriting(self):
+        relative = MANAGED[1]
+        path = self.root / relative
+        original = path.read_bytes()
+        wanted = self.source(relative)
+        edited = b"user edit during staging\r\n"
+        write = installer._write_all
+
+        def edit_after_staging(fd, data):
+            write(fd, data)
+            if data == wanted:
+                path.write_bytes(edited)
+
+        with mock.patch.object(installer, "_write_all", side_effect=edit_after_staging):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(path.read_bytes(), edited)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"{relative} changed", output)
+        self.assertEqual(self.readiness.calls, [])
+        (backup,) = self.backups(self.root)
+        self.assertEqual((backup / "files" / relative).read_bytes(), original)
+        self.assertEqual(self.snapshot(self.root), {**self.before, relative: hashlib.sha256(edited).hexdigest()})
+
+    def test_external_atomic_save_at_publication_is_preserved(self):
+        relative = MANAGED[1]
+        path = self.root / relative
+        original = path.read_bytes()
+        edited = b"external editor atomic save\r\n"
+        rename, replace = os.rename, os.replace
+        saved = []
+
+        def editor_then_move(move, source, destination):
+            if not saved and upgrade._extended_path(str(path)) in (source, destination):
+                subprocess.run(
+                    [sys.executable, "-c", "import os, sys; from pathlib import Path; "
+                     "path = Path(sys.argv[1]); temp = path.with_suffix('.editor-tmp'); "
+                     "temp.write_bytes(bytes.fromhex(sys.argv[2])); os.replace(temp, path)",
+                     str(path), edited.hex()], check=True, timeout=30,
+                )
+                saved.append(hashlib.sha256(path.read_bytes()).hexdigest())
+            return move(source, destination)
+
+        with mock.patch.object(os, "rename", side_effect=lambda *args: editor_then_move(rename, *args)), \
+             mock.patch.object(os, "replace", side_effect=lambda *args: editor_then_move(replace, *args)):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(saved, [hashlib.sha256(edited).hexdigest()])
+        self.assertEqual(path.read_bytes(), edited, output)
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"{relative} changed", output)
+        self.assertNotIn("Upgraded ", output)
+        self.assertEqual(self.readiness.calls, [])
+        (backup,) = self.backups(self.root)
+        self.assertEqual((backup / "files" / relative).read_bytes(), original)
+        self.assertEqual(self.snapshot(self.root), {**self.before, relative: saved[0]})
+
+    def test_file_appearing_after_displacement_keeps_both_versions(self):
+        relative = MANAGED[1]
+        path = self.root / relative
+        original = path.read_bytes()
+        edited = b"edit while the destination is vacant\r\n"
+        publish = upgrade._publish_exclusive
+
+        def editor_then_publish(source, destination):
+            if destination == upgrade._extended_path(str(path)) and not path.exists():
+                path.write_bytes(edited)
+            return publish(source, destination)
+
+        with mock.patch.object(upgrade, "_publish_exclusive", side_effect=editor_then_publish):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 1, output)
+        self.assertIn("rollback did not complete", output)
+        (backup,) = self.backups(self.root)
+        record = json.loads((backup / "upgrade-record.json").read_bytes())
+        entry = next(item for item in record["entries"] if item["path"] == relative)
+        self.assertIn(entry["conflict"], output)
+        self.assertEqual(Path(entry["conflict"]).read_bytes(), original)
+        self.assertEqual(path.read_bytes(), edited)
+        code, output = self.run_upgrade(self.root, "--recover")
+        self.assertEqual(code, 1, output)
+        self.assertIn(entry["conflict"], output)
+        self.assertEqual(path.read_bytes(), edited)
+        self.assertEqual(Path(entry["conflict"]).read_bytes(), original)
+
+    def test_interrupted_recovery_removes_only_the_owned_unchanged_addition(self):
+        owned, replaced, edited = MANAGED[:3]
+        (self.root / owned).unlink()
+        (self.root / replaced).unlink()
+        with mock.patch.object(upgrade, "_restore", side_effect=OSError("interrupted")), self.fail_on(MANAGED[3]):
+            self.assertEqual(self.run_upgrade(self.root)[0], 1)
+        equivalent = self.root / "equivalent"
+        equivalent.write_bytes(self.source(replaced))
+        os.replace(equivalent, self.root / replaced)
+        newer = b"edit after interruption\r\n"
+        (self.root / edited).write_bytes(newer)
+
+        code, output = self.run_upgrade(self.root, "--recover")
+
+        self.assertEqual(code, 1, output)
+        self.assertFalse((self.root / owned).exists(), output)
+        self.assertEqual((self.root / replaced).read_bytes(), self.source(replaced))
+        self.assertEqual((self.root / edited).read_bytes(), newer)
+        for relative in (replaced, edited):
+            self.assertIn(f"recovery conflict: {relative}", output)
+
+    def test_active_upgrade_prevents_concurrent_recovery(self):
+        def try_recovery(relative):
+            if relative == MANAGED[1]:
+                code, output = self.run_upgrade(self.root, "--recover")
+                self.assertEqual(code, 1, output)
+                self.assertIn("upgrade lock is unavailable", output)
+                self.assertEqual((self.root / MANAGED[0]).read_bytes(), self.source(MANAGED[0]))
+
+        with mock.patch.object(upgrade, "_before_apply", side_effect=try_recovery):
+            code, output = self.run_upgrade(self.root)
+        self.assertEqual(code, 0, output)
+
 
 class WorkspaceUpgradeTests(UpgradeCase):
     def setUp(self):
@@ -515,6 +772,149 @@ class WorkspaceUpgradeTests(UpgradeCase):
 
     def child_state(self):
         return {str(path): self.snapshot(path, skip=()) for path in self.children}
+
+    def test_side_by_side_install_preserves_original_workspace_and_child_history(self):
+        profile = self.root / ".github/agents/local-review.agent.md"
+        profile.write_bytes(b"custom local agent\r\n")
+        (self.children[0] / "tracked.txt").write_bytes(b"uncommitted change\r\n")
+        before = self.snapshot(self.root, skip=())
+        code, output = self.run_engine(self.root)
+        self.assertEqual(code, 2, output)
+
+        new = self.base / "new-workspace"
+        new.mkdir()
+        self.spec_kit(new)
+        for child in self.children:
+            copy = new / child.relative_to(self.root)
+            shutil.copytree(child, copy)
+            self.assertEqual(self.git("rev-parse", "HEAD", cwd=copy).stdout,
+                             self.git("rev-parse", "HEAD", cwd=child).stdout)
+            self.assertEqual(self.snapshot(copy, skip=()), self.snapshot(child, skip=()))
+        stream = io.StringIO()
+        code = installer.main(
+            ["--target", str(new), "--workspace"], runner=self.runner, environment={"PATH": ""},
+            which=specify_on_path, stdout=stream, readiness_runner=self.readiness,
+        )
+        self.assertEqual(code, 0, stream.getvalue())
+        self.assertEqual(json.loads((new / MANIFEST).read_bytes())["source_revision"], BUNDLED_VERSION)
+        for relative in (PREFERENCES, profile.relative_to(self.root)):
+            self.assertFalse((new / relative).exists())
+            shutil.copyfile(self.root / relative, new / relative)
+            self.assertEqual((new / relative).read_bytes(), (self.root / relative).read_bytes())
+        for child in self.children:
+            self.assertEqual(self.snapshot(new / child.relative_to(self.root), skip=()), self.snapshot(child, skip=()))
+        self.assertEqual(self.snapshot(self.root, skip=()), before)
+
+    def move_workspace_to_windows_length(self, longest_path_length):
+        longest_relative = max(len(relative) for relative in (*MANAGED, MANIFEST))
+        parent = self.base / ("x" * (longest_path_length - len(str(self.root)) - longest_relative - 2))
+        parent.mkdir()
+        short = self.root
+        short.rename(parent / "workspace")
+        self.root = parent / "workspace"
+        self.addCleanup(os.rename, upgrade._extended_path(str(self.root)), str(short))
+        self.assertEqual(max(len(str(self.root / relative)) for relative in (*MANAGED, MANIFEST)), longest_path_length)
+
+    @unittest.skipUnless(os.name == "nt", "Windows legacy path limit")
+    def test_upgrade_stages_and_publishes_beyond_windows_legacy_limit(self):
+        self.move_workspace_to_windows_length(249)
+        self.assertGreaterEqual(max(len(str((self.root / relative).parent)) + len("/.sf-upgrade-") + 32
+                                    for relative in (*MANAGED, MANIFEST)), 260)
+        base, problem = upgrade._backup_base(str(self.root), installer._scrubbed(self.runner))
+        self.assertIsNone(problem)
+        self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
+        originals = {relative: (self.root / relative).read_bytes() for relative in (*MANAGED, MANIFEST)}
+
+        code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 0, output)
+        (backup,) = (path for path in Path(base).iterdir() if path.is_dir())
+        for relative, original in originals.items():
+            self.assertEqual((backup / "files" / relative).read_bytes(), original)
+        for relative in MANAGED:
+            self.assertEqual((self.root / relative).read_bytes(), self.source(relative))
+
+    @unittest.skipUnless(os.name == "nt", "Windows legacy path limit")
+    def test_upgrade_refuses_unsupported_windows_destination_before_writing(self):
+        self.move_workspace_to_windows_length(265)
+        extended = Path(upgrade._extended_path(str(self.root)))
+        before = self.snapshot(extended, skip=())
+
+        code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 2, output)
+        self.assertIn("exceeds the supported length", output)
+        self.assertEqual(self.snapshot(extended, skip=()), before)
+        self.assertFalse((extended / ".factory" / "upgrade-backups").exists())
+
+    def test_long_nested_backup_paths_preserve_originals(self):
+        parent = self.base / ("nested-project-directory-" * 3)
+        parent.mkdir()
+        self.root.rename(parent / "workspace")
+        self.root = parent / "workspace"
+        self.children = [self.root / "services/api", self.root / "clients/web"]
+        originals = {relative: (self.root / relative).read_bytes() for relative in (*MANAGED, MANIFEST)}
+        children = self.child_state()
+        base, problem = upgrade._backup_base(str(self.root), installer._scrubbed(self.runner))
+        self.assertIsNone(problem)
+        self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
+        if os.name == "nt":
+            self.assertTrue(base.startswith("\\\\?\\"))
+            self.assertGreater(len(os.path.join(base, "x" * 70, "files", *MANAGED[0].split("/"))), 260)
+
+        before = self.snapshot(self.root, skip=("upgrade-backups",))
+        self.assertEqual(self.run_upgrade(self.root, "--dry-run")[0], 0)
+        self.assertEqual(self.snapshot(self.root, skip=("upgrade-backups",)), before)
+        code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 0, output)
+        (backup,) = (path for path in Path(base).iterdir() if path.is_dir())
+        for relative, original in originals.items():
+            self.assertEqual((backup / "files" / relative).read_bytes(), original)
+        self.assertEqual(self.child_state(), children)
+        self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
+
+    def test_partial_backup_failure_preserves_workspace_and_children(self):
+        before = self.snapshot(self.root, skip=("upgrade-backups",))
+        children = self.child_state()
+        create = installer._create_exclusive
+        calls = []
+
+        def fail_after_one(path, data):
+            calls.append(path)
+            if len(calls) == 2:
+                raise OSError("simulated backup failure")
+            return create(path, data)
+
+        with mock.patch.object(installer, "_create_exclusive", side_effect=fail_after_one):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 1, output)
+        self.assertIn("backup could not be written", output)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(Path(calls[0]).is_file())
+        self.assertEqual(self.snapshot(self.root, skip=("upgrade-backups",)), before)
+        self.assertEqual(self.child_state(), children)
+        self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
+        self.assertEqual(self.readiness.calls, [])
+
+    def test_failed_upgrade_preserves_children_and_preferences_after_writing(self):
+        before = self.snapshot(self.root, skip=("upgrade-backups",))
+        children = self.child_state()
+
+        def fail_at_manifest(relative):
+            if relative == MANIFEST:
+                self.assertEqual((self.root / MANAGED[0]).read_bytes(), self.source(MANAGED[0]))
+                raise OSError("simulated failure after managed writes")
+
+        with mock.patch.object(upgrade, "_before_apply", side_effect=fail_at_manifest):
+            code, output = self.run_upgrade(self.root)
+
+        self.assertEqual(code, 1, output)
+        self.assertIn("Rolled back", output)
+        self.assertEqual(self.snapshot(self.root, skip=("upgrade-backups",)), before)
+        self.assertEqual(self.child_state(), children)
+        self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
 
     def test_workspace_upgrade_preserves_index_models_and_child_repositories(self):
         index = (self.root / WORKSPACE_INDEX).read_bytes()
@@ -697,14 +1097,22 @@ class ReadinessVerificationTests(UpgradeCase):
         self.assertIn("does not match its backup", output)
         self.assertEqual(self.record_status(), "applying")
 
-    def test_real_readiness_failure_on_a_written_file_triggers_rollback(self):
+    def test_real_readiness_failure_preserves_an_edit_to_a_written_file(self):
+        relative = MANAGED[0]
+        edited = b"user edit before readiness\r\n"
+
         def tamper_then_check(target, environment):
-            (Path(target) / MANAGED[0]).write_text("tampered after the upgrade\n", encoding="utf-8")
+            (Path(target) / relative).write_bytes(edited)
             return installer._run_readiness(target, dict(os.environ))
 
         code, output = self.run_upgrade(self.root, readiness_runner=tamper_then_check)
-        self.assert_rolled_back(code, output)
+
+        self.assertEqual(code, 1, output)
+        self.assertIn("Post-upgrade verification FAILED", output)
         self.assertIn("differs from the installed fingerprint", output)
+        self.assertIn(f"recovery conflict: {relative}", output)
+        self.assertEqual(self.state(), {**self.before, relative: hashlib.sha256(edited).hexdigest()})
+        self.assertEqual(self.record_status(), "applying")
 
     def test_real_readiness_passes_on_an_untampered_upgrade_and_keeps_it(self):
         def real(target, environment):
@@ -745,7 +1153,7 @@ class ReadinessVerificationTests(UpgradeCase):
 class FakeEngine:
     """Stands in for the engine subprocess and records each invocation."""
 
-    def __init__(self, dry=(0, "Plan: 9 replace\nDRY RUN: nothing was changed.\n"), real=(0, "Upgraded 9 file(s).\n")):
+    def __init__(self, dry=(0, "Would check and restore eligible files.\n"), real=(0, "Rolled back.\n")):
         self.dry = dry
         self.real = real
         self.calls = []
@@ -793,96 +1201,38 @@ class UpgradeCliTests(unittest.TestCase):
     def test_the_upgrade_command_is_offered_next_to_init(self):
         self.assertEqual(list(cli._build_parser()._subparsers._group_actions[0].choices), ["init", "upgrade"])
 
-    def test_dry_run_runs_only_the_engine_dry_run_and_never_asks(self):
+    def test_recovery_dry_run_runs_only_the_engine_preview_and_never_asks(self):
         engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", "--dry-run"), 0)
+        self.assertEqual(self.run_cli(engine, "upgrade", "--recover", "--dry-run"), 0)
         self.assertEqual(len(engine.dry_calls()), 1)
         self.assertEqual(engine.real_calls(), [])
         self.assertEqual(self.prompts, [])
-        self.assertIn("DRY RUN: nothing was changed", self.output.getvalue())
+        self.assertIn("Preview only: nothing was changed", self.output.getvalue())
         call = engine.calls[0]
         self.assertEqual(call[call.index("--target") + 1], str(self.target))
 
-    def test_non_interactive_without_yes_is_preview_only(self):
-        engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", "--non-interactive"), 0)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertIn("re-run with --non-interactive --yes", self.output.getvalue())
-
-    def test_not_a_terminal_without_yes_never_writes(self):
-        engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", interactive=False), 0)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertEqual(self.prompts, [])
-
-    def test_yes_applies_without_prompting(self):
-        engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", "--non-interactive", "--yes"), 0)
-        self.assertEqual(len(engine.real_calls()), 1)
-        self.assertEqual(self.prompts, [])
-        self.assertIn("The upgrade is complete", self.output.getvalue())
-
-    def test_interactive_consent_gates_the_real_run(self):
-        engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", answers=["n"]), 2)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertIn("Declined. Nothing was changed.", self.output.getvalue())
-
-        engine = FakeEngine()
-        self.assertEqual(self.run_cli(engine, "upgrade", answers=["y"]), 0)
-        self.assertEqual(len(engine.real_calls()), 1)
-        self.assertEqual(engine.calls[0][:1], engine.calls[-1][:1])
-        self.assertLess(engine.calls.index(engine.dry_calls()[0]), engine.calls.index(engine.real_calls()[0]))
-
-    def test_interactive_customized_files_need_per_file_approval(self):
-        path = ".github/agents/factory-lead.agent.md"
-
-        def dry(arguments):
-            if "--replace" in arguments:
-                return 0, "Plan: 9 replace\nDRY RUN: nothing was changed.\n"
-            return 1, f"[modified]  {path}: locally modified\nNothing was written.\n"
-
-        engine = FakeEngine(dry=(dry, ""))
-        self.assertEqual(self.run_cli(engine, "upgrade", answers=["y", "y"]), 0)
-        real = engine.real_calls()
-        self.assertEqual(len(real), 1)
-        self.assertEqual(real[0][real[0].index("--replace") + 1], path)
-        self.assertIn("A backup of your version is kept", self.prompts[0])
-
-        engine = FakeEngine(dry=(dry, ""))
-        self.output = io.StringIO()
-        self.prompts = []
-        self.assertEqual(self.run_cli(engine, "upgrade", answers=["n"]), 1)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertIn("Nothing was changed.", self.output.getvalue())
-
-    def test_replace_flags_are_forwarded_and_conflicts_stop_non_interactive_runs(self):
-        path = ".github/skills/factory-handoff/SKILL.md"
-        engine = FakeEngine(dry=(1, f"[modified]  {path}: locally modified\n"))
-        code = self.run_cli(engine, "upgrade", "--non-interactive", "--yes", "--replace", path)
-        self.assertEqual(code, 1)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertTrue(all(c[c.index("--replace") + 1] == path for c in engine.calls))
-
-    def test_up_to_date_and_refusals_do_not_prompt_or_write(self):
-        engine = FakeEngine(dry=(0, "already up to date: nothing to change.\n"))
-        self.assertEqual(self.run_cli(engine, "upgrade"), 0)
-        self.assertEqual(engine.real_calls(), [])
-        engine = FakeEngine(dry=(2, "Refused: no manifest.\n"))
-        self.assertEqual(self.run_cli(engine, "upgrade", "--non-interactive", "--yes"), 2)
-        self.assertEqual(engine.real_calls(), [])
-        self.assertEqual(self.prompts, [])
-
-    def test_engine_exit_codes_are_reported_honestly(self):
-        for code, fragment in (
-            (3, "readiness did not pass for reasons unrelated to them"),
-            (1, "did not complete"),
+    def test_automatic_upgrade_does_not_dispatch_or_prompt(self):
+        for flags, interactive in (
+            ((), True), ((), False), (("--dry-run",), True), (("--non-interactive",), False),
+            (("--non-interactive", "--yes", "--replace", MANAGED[0]), False),
         ):
-            with self.subTest(code=code):
+            with self.subTest(flags=flags, interactive=interactive):
+                engine = FakeEngine()
                 self.output = io.StringIO()
-                engine = FakeEngine(real=(code, ""))
-                self.assertEqual(self.run_cli(engine, "upgrade", "--non-interactive", "--yes"), code)
-                self.assertIn(fragment, self.output.getvalue())
+                self.assertEqual(self.run_cli(engine, "upgrade", *flags, interactive=interactive), 2)
+                self.assertEqual(engine.calls, [])
+                self.assertIn("migrate approved changes side by side", self.output.getvalue())
+        self.assertEqual(self.prompts, [])
+
+    def test_recovery_conflict_preview_is_returned_without_applying(self):
+        for flags in (("--dry-run",), ("--non-interactive", "--yes"), ()):
+            with self.subTest(flags=flags):
+                engine = FakeEngine(dry=(1, "Recovery conflict: unresolved material at displaced/save\n"))
+                self.output = io.StringIO()
+                self.assertEqual(self.run_cli(engine, "upgrade", "--recover", *flags), 1)
+                self.assertEqual(engine.real_calls(), [])
+                self.assertIn("displaced/save", self.output.getvalue())
+                self.assertEqual(self.prompts, [])
 
     def test_recover_requires_consent(self):
         engine = FakeEngine(dry=(0, "Would restore 3 file(s).\n"))

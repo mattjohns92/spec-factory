@@ -109,6 +109,13 @@
 - [x] T040 Factory Lead closes release acceptance evidence: public release `v0.1.0` is live at `mattjohns92/spec-factory`; clean-source commit `6df1ef719cdd6d922987b9032103c44c50534802`, `main`, tag, both assets, and their SHA-256 values are recorded in `distributions/interactive/RELEASE.md`. Direct downloads matched expected hashes. The remote URL dry-run proposed ten creates with zero changes; decline returned 2 with all 54 files, Git status, and exclude unchanged. After separate owner authorization, the downloaded wheel was approved in the fresh disposable Spec Kit project, created ten files, passed readiness as `ready with limitations`, preserved the prior fixture, and created no model preferences. A6 remains deferred; no real project or hosted Copilot session was used. Maintainer/support contact remains undeclared by choice.
 
 
+## v0.1.6 Conservative Upgrade Amendment
+
+- [x] T041 Refuse automatic upgrades before any writes at the public and direct script entry points. Keep fresh installation and synchronize the bundled recovery script. Source and bundled SHA-256: `ba9a2618dbe3b220c06be599940dd35b58366fb5bd1db323d9db949298dbfbf4`.
+- [x] T042 Report and preserve unresolved displaced and unjournaled transaction material. Keep recovery nonzero and do not mark unresolved transactions recovered; add a regression with a live file matching its original backup and a newer stranded save.
+- [x] T043 Document non-destructive side-by-side migration and the v0.1.5 warning. Verified refusal, fresh installation, migration preservation and recovery in disposable installations. Windows focused suite (`python -m unittest tests.unit.test_upgrade`): 68 run, 1 skipped, 0 failures. Full suite (`python -m unittest discover -s tests -t .`): 666 run, 7 skipped, 0 failures.
+- [ ] T044 Obtain independent read-only QA of the candidate. No commit, tag, push or publication without separate owner authorization.
+
 ## Dependencies
 
 - T001 → T002–T004 → T005 → T006 → T007 → T008 → T009 → T010 → T011 → T012 (same file `install_factory.py`).
