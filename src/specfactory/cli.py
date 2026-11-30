@@ -388,14 +388,14 @@ class _Onboarding:
         else:
             self.emit("  Configure later: `python scripts/specialist_models.py set-preset <preset>` and")
             self.emit("  `python scripts/specialist_models.py set-tier <tier> <model-id>`.")
-            self.emit("  This is optional: Factory Lead offers the same setup when a specialist first needs a model.")
+            self.emit("  This is optional: an unconfigured specialist inherits the runtime default.")
 
     def _configure_models(self, models):
         choice = self._ask_text(
             f"Preset to configure now ({', '.join(models.PRESETS)}; Enter to skip)"
         )
         if not choice:
-            self.emit("  Model setup skipped. Until configured, Factory Lead will ask you which model to use.")
+            self.emit("  Model setup skipped. Unconfigured specialists inherit the runtime default.")
             return
         if choice not in models.PRESETS:
             self.emit(f"  '{choice}' is not a preset; model setup skipped.")

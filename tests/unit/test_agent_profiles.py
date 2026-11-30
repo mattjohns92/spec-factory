@@ -423,7 +423,9 @@ class FallbackParserTests(unittest.TestCase):
                 self.assertIn("install PyYAML", matching[0])
 
     def test_inline_agent_hooks_flow_mapping_parses_identically_with_and_without_pyyaml(self):
-        lead = (REPOSITORY_ROOT / ".github" / "agents" / "factory-lead.agent.md").read_text(encoding="utf-8")
+        lead = ('---\nname: Factory Lead\ndescription: Coordinates work.\n'
+                'hooks: {"PreToolUse": [{"type": "command", "command": "example", "timeout": 10}]}\n'
+                '---\nBody\n')
         with_yaml, findings_yaml = self.parse(".github/agents/factory-lead.agent.md", lead, use_yaml=True)
         without, findings_fallback = self.parse(".github/agents/factory-lead.agent.md", lead, use_yaml=False)
         self.assertEqual((findings_yaml, findings_fallback), ([], []))

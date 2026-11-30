@@ -553,7 +553,7 @@ class RelocationTests(WorkflowCase):
         self.assertEqual(json.loads(after["status"][1])["roles"]["engineer"]["model"], "test-model")
 
         profile = (target / ".github" / "agents" / "factory-lead.agent.md").read_text(encoding="utf-8")
-        self.assertIn("python scripts/specialist_models.py resolve", profile)
+        self.assertNotIn("python scripts/specialist_models.py resolve", profile)
 
         needles = self.source_path_needles(source, moved, source_base)
         outputs = [install.stdout, install.stderr]

@@ -33,8 +33,6 @@ EXPECTED_MANAGED = (
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
-    "scripts/factory_workflow.py",
-    ".github/hooks/factory-workflow.json",
 )
 INTEGRATION_OK = {
     "status": "ok",
@@ -369,7 +367,7 @@ class PlanAndClassificationTests(InstallerTestCase):
         lines = output.splitlines()
         for relative in EXPECTED_MANAGED + (MANIFEST,):
             self.assertIn(self.line("create", relative), lines)
-        self.assertIn("Plan: 12 create, 0 unchanged, 0 conflict", lines)
+        self.assertIn(f"Plan: {len(EXPECTED_MANAGED) + 1} create, 0 unchanged, 0 conflict", lines)
         self.assertIn("DRY RUN: nothing was changed.", lines)
 
     def test_identical_files_are_unchanged_and_others_created(self):
@@ -381,7 +379,7 @@ class PlanAndClassificationTests(InstallerTestCase):
         self.assertIn(self.line("unchanged", EXPECTED_MANAGED[0]), lines)
         self.assertIn(self.line("unchanged", EXPECTED_MANAGED[1]), lines)
         self.assertIn(self.line("create", EXPECTED_MANAGED[2]), lines)
-        self.assertIn("Plan: 10 create, 2 unchanged, 0 conflict", lines)
+        self.assertIn(f"Plan: {len(EXPECTED_MANAGED) - 1} create, 2 unchanged, 0 conflict", lines)
 
     def test_different_content_is_a_conflict(self):
         path = self.write_target("scripts/specialist_models.py", b"# my own script\n")
@@ -389,7 +387,7 @@ class PlanAndClassificationTests(InstallerTestCase):
         self.assertEqual(code, 1, output)
         lines = output.splitlines()
         self.assertIn("[conflict]  scripts/specialist_models.py: different content", lines)
-        self.assertIn("Plan: 11 create, 0 unchanged, 1 conflict", lines)
+        self.assertIn(f"Plan: {len(EXPECTED_MANAGED)} create, 0 unchanged, 1 conflict", lines)
         self.assertIn("Nothing was written.", output)
         self.assertEqual(path.read_bytes(), b"# my own script\n")
 
@@ -406,7 +404,7 @@ class PlanAndClassificationTests(InstallerTestCase):
         self.assertEqual(self.readiness.calls, [])
         self.assertIn("scripts/specialist_models.py", output)
         self.assertIn(EXPECTED_MANAGED[0], output)
-        self.assertIn("Plan: 10 create, 0 unchanged, 2 conflict", output)
+        self.assertIn(f"Plan: {len(EXPECTED_MANAGED) - 1} create, 0 unchanged, 2 conflict", output)
 
     def test_existing_manifest_with_different_files_is_a_conflict(self):
         path = self.write_target(MANIFEST, json.dumps({"version": 1, "files": {}}).encode())
@@ -446,7 +444,7 @@ class PlanAndClassificationTests(InstallerTestCase):
         before = self.tree_hash(self.target)
         code, output = self.run_install(self.target, "--dry-run")
         self.assertEqual(code, 0, output)
-        self.assertIn("Plan: 0 create, 12 unchanged, 0 conflict", output)
+        self.assertIn(f"Plan: 0 create, {len(EXPECTED_MANAGED) + 1} unchanged, 0 conflict", output)
         self.assertEqual(self.tree_hash(self.target), before)
 
     def test_crlf_difference_alone_is_unchanged(self):
@@ -457,7 +455,7 @@ class PlanAndClassificationTests(InstallerTestCase):
             self.write_target(relative, crlf[relative])
         code, output = self.run_install(self.target)
         self.assertEqual(code, 0, output)
-        self.assertIn("Plan: 1 create, 11 unchanged, 0 conflict", output)
+        self.assertIn(f"Plan: 1 create, {len(EXPECTED_MANAGED)} unchanged, 0 conflict", output)
         for relative in EXPECTED_MANAGED:
             self.assertEqual((self.target / relative).read_bytes(), crlf[relative])
 
@@ -467,7 +465,7 @@ class PlanAndClassificationTests(InstallerTestCase):
             self.write_target(relative, lf)
         code, output = self.run_install(self.target, "--dry-run")
         self.assertEqual(code, 0, output)
-        self.assertIn("Plan: 1 create, 11 unchanged, 0 conflict", output)
+        self.assertIn(f"Plan: 1 create, {len(EXPECTED_MANAGED)} unchanged, 0 conflict", output)
 
     def test_repeat_install_is_a_byte_identical_no_op(self):
         self.assertEqual(self.run_install(self.target)[0], 0)
@@ -508,7 +506,7 @@ class InstallResultTests(InstallerTestCase):
             self.assertEqual((self.target / relative).read_bytes(), self.source_bytes(relative))
             self.assertIn(f"[created]   {relative}", output)
         self.assertIn(f"[created]   {MANIFEST}", output)
-        self.assertIn("Installed 12 file(s).", output)
+        self.assertIn(f"Installed {len(EXPECTED_MANAGED) + 1} file(s).", output)
 
     def test_only_managed_files_and_manifest_are_installed(self):
         specify_before = self.tree_hash(self.target / ".specify")
@@ -558,7 +556,7 @@ class InstallResultTests(InstallerTestCase):
         self.assertIs(type(document["version"]), int)
         self.assertEqual(document["version"], 1)
         self.assertEqual(tuple(sorted(document["files"])), tuple(sorted(EXPECTED_MANAGED)))
-        self.assertEqual(len(document["files"]), 11)
+        self.assertEqual(len(document["files"]), len(EXPECTED_MANAGED))
         for relative, value in document["files"].items():
             self.assertEqual(value, installer.fingerprint(self.source_bytes(relative)))
             self.assertRegex(value, r"^sha256:[0-9a-f]{64}$")
@@ -1038,7 +1036,7 @@ class ExclusiveCreationTests(AmendmentTestCase):
         with mock.patch.object(os, "link", side_effect=OSError(errno.EPERM, "no hard links")) as link:
             code, output = self.run_install(self.target)
         self.assertEqual(code, 0, output)
-        self.assertEqual(link.call_count, 12)
+        self.assertEqual(link.call_count, len(EXPECTED_MANAGED) + 1)
         self.assert_installed_exactly()
 
     def test_hook_runs_once_per_created_file_before_publication(self):
@@ -1194,7 +1192,7 @@ class PartialWriteTests(AmendmentTestCase):
         code, output = self.run_install(self.target)
         self.assertEqual(code, 0, output)
         self.assertIn(f"[unchanged] {EXPECTED_MANAGED[0]}", output)
-        self.assertIn("Installed 10 file(s).", output)
+        self.assertIn(f"Installed {len(EXPECTED_MANAGED) - 1} file(s).", output)
         self.assert_installed_exactly()
         self.assertEqual(self.file_hashes(users), users)
         self.assertEqual(self.entry_lines(), [ENTRY])
@@ -1216,7 +1214,7 @@ class PartialWriteTests(AmendmentTestCase):
         self.assert_installed_exactly()
 
     def test_write_failure_on_the_manifest_leaves_it_missing_and_rerun_completes(self):
-        with self.failing_write(12):
+        with self.failing_write(len(EXPECTED_MANAGED) + 1):
             code, output = self.run_install(self.target)
         self.assertEqual(code, 1, output)
         self.assertIn(f"error: {MANIFEST} could not be written", output)

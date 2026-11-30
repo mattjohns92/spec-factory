@@ -180,7 +180,7 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
             manifest["files"], {r: installer.fingerprint(self.source(r)) for r in MANAGED}
         )
         self.assertIn(f"Installed: {OLD_VERSION}", output)
-        self.assertIn("Plan: 11 replace, 0 add, 0 unchanged, 0 locally modified, 0 conflict", output)
+        self.assertIn(f"Plan: {len(MANAGED)} replace, 0 add, 0 unchanged, 0 locally modified, 0 conflict", output)
         self.assertEqual(self.readiness.calls, [str(self.root)])
         changed = {p for p, h in self.snapshot(self.root).items() if before.get(p) != h}
         outside = {p for p in changed if not p.startswith(".factory/upgrade-backups/")}
@@ -245,14 +245,13 @@ class SingleRepositoryUpgradeTests(UpgradeCase):
         self.assertEqual(len(self.backups(self.root)), 1)
         self.assertTrue(str(self.backups(self.root)[0]).startswith(str(self.root / ".git")))
 
-    def test_upgrading_a_release_without_the_workflow_files_adds_them_and_keeps_everything_else(self):
-        new = ("scripts/factory_workflow.py", ".github/hooks/factory-workflow.json")
+    def test_upgrading_a_release_missing_managed_files_adds_them_and_keeps_everything_else(self):
+        new = (MANAGED[0], MANAGED[1])
         manifest = json.loads((self.root / MANIFEST).read_text(encoding="utf-8"))
         for relative in new:
             (self.root / relative).unlink()
             del manifest["files"][relative]
         (self.root / MANIFEST).write_bytes(installer._manifest_bytes("specfactory-0.1.4", manifest["files"]))
-        (self.root / ".github" / "hooks").rmdir()
         outside = self.root / "notes.txt"
         outside.write_text("unrelated\n", encoding="utf-8")
 
@@ -552,6 +551,28 @@ class RollbackTests(UpgradeCase):
         self.assertEqual(code, 0, output)
         self.assertIn("nothing to recover", output)
         self.assert_restored()
+
+    def test_recovery_recognizes_old_controller_files_without_installing_them(self):
+        directory = self.root / ".git/software-factory-upgrade-backups/interrupted"
+        entries = []
+        for relative in ("scripts/factory_workflow.py", ".github/hooks/factory-workflow.json"):
+            live = self.root / relative
+            live.parent.mkdir(parents=True, exist_ok=True)
+            live.write_bytes(b"old installation\n")
+            backup = directory / "files" / relative
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            backup.write_bytes(live.read_bytes())
+            entries.append({"path": relative, "backup": f"files/{relative}"})
+            self.assertNotIn(relative, MANAGED)
+        journal = directory / upgrade.RECORD_NAME
+        journal.write_text(json.dumps({"version": 2, "status": "applying", "entries": entries}), encoding="utf-8")
+
+        code, output = self.run_engine(self.root, "--recover")
+
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(journal.read_text(encoding="utf-8"))["status"], "rolled-back")
+        for entry in entries:
+            self.assertEqual((self.root / entry["path"]).read_bytes(), b"old installation\n")
 
     def test_recovery_reports_stranded_newer_bytes_even_if_live_file_matches_backup(self):
         relative = MANAGED[0]

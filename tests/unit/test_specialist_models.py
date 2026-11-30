@@ -696,31 +696,24 @@ class SpecialistModelsTests(unittest.TestCase):
         self.assertIn("not found", result.stderr)
 
     # (9) Instruction guard tests - real repository files
-    def test_factory_lead_contains_resolve_command(self):
+    def test_factory_lead_uses_preferences_without_resolve_command(self):
         factory_lead_path = REPOSITORY_ROOT / ".github" / "agents" / "factory-lead.agent.md"
-        content = factory_lead_path.read_text()
-        self.assertIn("scripts/specialist_models.py resolve", content)
+        content = factory_lead_path.read_text(encoding="utf-8")
+        self.assertIn(".factory/model-preferences.json", content)
+        self.assertNotIn("scripts/specialist_models.py resolve", content)
 
     def test_factory_lead_documents_model_argument(self):
         self.assert_model_contract_wording(REPOSITORY_ROOT / ".github" / "agents" / "factory-lead.agent.md")
 
     def assert_model_contract_wording(self, path):
         text = " ".join(path.read_text(encoding="utf-8").split()).lower()
-        for phrase in (
-            "`model` argument",
-            "verbatim",
-            "ask the owner",
-            "silently inherit",
-            "never escalate",
-            "do not retry without the `model` argument",
-            "substitute another model",
-        ):
+        for phrase in ("runtime default", "approved", "cost", "fallback"):
             self.assertIn(phrase, text, f"{path.name} is missing: {phrase}")
 
-    def test_factory_handoff_contains_resolve_command(self):
+    def test_factory_handoff_does_not_require_resolve_command(self):
         handoff_path = REPOSITORY_ROOT / ".github" / "skills" / "factory-handoff" / "SKILL.md"
-        content = handoff_path.read_text()
-        self.assertIn("scripts/specialist_models.py resolve", content)
+        content = handoff_path.read_text(encoding="utf-8")
+        self.assertNotIn("scripts/specialist_models.py resolve", content)
 
     def test_factory_handoff_documents_model_contract(self):
         self.assert_model_contract_wording(REPOSITORY_ROOT / ".github" / "skills" / "factory-handoff" / "SKILL.md")

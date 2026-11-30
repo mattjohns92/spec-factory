@@ -26,15 +26,37 @@ Run the full product and distribution suite before release:
 python -m unittest discover -s tests -t .
 ```
 
-Every recorded verification run must identify its intended check with `--check` and its affected repository paths with `--paths`. These fields document the claim and scope only: a zero exit status does not establish that the command meaningfully tested the task. Reviewers and QA must assess whether the recorded command and output actually support the claimed behavior.
-
-QA records also require `--inspected` entries from the QA report. The workflow stores these as report-declared artifacts and stores runtime-observed reads separately when event evidence exists; a declared list alone is not proof that those files were read.
+Report the commands actually run, their results and any skipped checks. Assess whether the checks and review cover the final change; do not treat missing runtime telemetry as proof of success or enforcement.
 
 Inspect both archives against the tests' explicit file allowlists, record their SHA-256 hashes and build environment, and verify that the sdist can rebuild the same wheel without the checkout. Hatchling always includes `.gitignore` and generated `PKG-INFO` in an sdist; the former is listed explicitly and the latter is backend metadata. Do not include tests, other development-only files, local paths, personal configuration, or the internal release notes in either artifact.
 
 ## Publishing
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
+
+## v0.1.8 Release Notes
+
+- Simplifies Factory Lead and specialist handoffs around the existing Spec Kit workflow and native Copilot tools and permissions. Specification and plan approval, final acceptance, and explicit approval for high-risk actions remain required.
+- Does not install the legacy workflow controller or its hook configuration. Controller records and hook telemetry are no longer required for routine work. Native permissions and instructions are not a sandbox.
+- Makes model preferences optional: an unset preference inherits the runtime default within the approved cost policy. Configured models and approved fallbacks remain subject to that policy.
+- Keeps existing installations unchanged. Automatic upgrades remain disabled; use the [side-by-side migration instructions](README.md#upgrading-an-existing-installation) and review any old hooks and instructions.
+
+## v0.1.7 Workflow Notes
+
+The following describes the published v0.1.7 controls, not the simplified candidate:
+
+1. **Runtime hooks.** The published hooks enforce recognized restrictions only when invoked and honoured by the runtime.
+     Hooks also log owner prompts and subagent lifecycle events, and re-inject open-decision context into owner turns. In the tested CLI, a hook process error produced an actual denial, while an internal pre-tool exception is designed to deny state-changing tools and allow recognized read-only tools. A CLI hook timeout may instead fall through to the runtime's normal permission handling; do not assume timeout is fail-closed. Hook crash, internal exception and timeout are distinct cases. Hooks are inert inside the Spec Factory source checkout.
+     Terminal command filtering is not a filesystem sandbox. The hook enforces its rules on recognized operations only when the runtime invokes it and honours its decision. Unknown tools, unsupported payload shapes and unclassified shell commands can limit coverage. In the tested Copilot CLI version, subagent lifecycle events were observed but Engineer pre-tool calls were not covered.
+
+Acceptance waivers in v0.1.7 are not passing checks. Use `exception --kind ... --scope ... --reason ... --quote ...` with a recorded owner prompt and a quote that both say exactly:
+
+| Exception kind    | Scope               | Owner prompt and quote (example)                     |
+| ----------------- | ------------------- | ---------------------------------------------------- |
+| `verification`    | `T001`              | `waive verification for T001 in specs/001-feature`   |
+| `review-findings` | `RV1`               | `waive review-findings for RV1 in specs/001-feature` |
+| `qa`              | `specs/001-feature` | `waive qa for specs/001-feature`                     |
+| `review`          | `specs/001-feature` | `waive review for specs/001-feature`                 |
 
 ## Proposed v0.1.5 Release Note Amendment
 

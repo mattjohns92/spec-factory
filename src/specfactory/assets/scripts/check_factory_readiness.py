@@ -49,8 +49,6 @@ MANAGED_FILES = (
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
-    "scripts/factory_workflow.py",
-    ".github/hooks/factory-workflow.json",
 )
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -615,6 +613,7 @@ def _hook_defects(root):
     except OSError:
         files = []
     defects, texts, notes = [], [], []
+    declared = False
     for hook_file in files:
         relative = f".github/hooks/{hook_file.name}"
         try:
@@ -630,6 +629,7 @@ def _hook_defects(root):
             if not isinstance(entries, list):
                 defects.append(f"{relative}: hooks.{event} must be a list")
                 continue
+            declared = declared or bool(entries)
             for entry in entries:
                 if not isinstance(entry, dict):
                     defects.append(f"{relative}: hooks.{event} entry must be an object")
@@ -673,19 +673,19 @@ def _hook_defects(root):
                         texts.append(script.read_text(encoding="utf-8", errors="replace"))
                     except OSError:
                         defects.append(f"{relative}: referenced script {script_relative} unreadable")
-    return bool(files), defects, texts, notes
+    return declared, defects, texts, notes
 
 
 def check_hooks(root, environment):
     declared, defects, texts, notes = _hook_defects(root)
-    if not declared:
-        return CheckResult("interactive-hooks", PASS, "no repository hooks declared")
     if defects:
         return CheckResult(
             "interactive-hooks", FAIL, "; ".join(defects + notes),
             "well-formed hook declarations referencing existing scripts inside the repository",
             "fix the hook declaration or restore the script",
         )
+    if not declared:
+        return CheckResult("interactive-hooks", PASS, "no repository hooks declared")
     settings = root / ".github" / "copilot" / "settings.local.json"
     if _is_file(settings):
         try:

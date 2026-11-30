@@ -66,7 +66,6 @@ class BundledAssetTests(unittest.TestCase):
             scripts,
             [
                 "scripts/check_factory_readiness.py",
-                "scripts/factory_workflow.py",
                 "scripts/install_factory.py",
                 "scripts/specialist_models.py",
                 "scripts/upgrade_factory.py",
@@ -94,7 +93,6 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/engineer.agent.md",
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
-                ".github/hooks/factory-workflow.json",
                 ".github/skills/factory-handoff/SKILL.md",
             ],
         )
@@ -206,10 +204,25 @@ class DistributionMetadataTests(unittest.TestCase):
     def test_release_readme_uses_the_versioned_github_wheel(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         version = load_pyproject()["project"]["version"]
+        notice = re.search(
+            r"This development checkout describes an unreleased simplification\. "
+            r"The release commands below still install the published v(\d+\.\d+\.\d+), "
+            r"whose workflow controls differ; they do not install these development changes\.",
+            readme,
+        )
+        if notice:
+            published_version = notice.group(1)
+            self.assertNotEqual(published_version, version)
+            self.assertNotIn(
+                f"github.com/mattjohns92/spec-factory/releases/download/v{version}/",
+                readme,
+            )
+        else:
+            published_version = version
         self.assertIn("uvx --from", readme)
         self.assertIn(
-            f"github.com/mattjohns92/spec-factory/releases/download/v{version}/"
-            f"specfactory-{version}-py3-none-any.whl",
+            f"github.com/mattjohns92/spec-factory/releases/download/v{published_version}/"
+            f"specfactory-{published_version}-py3-none-any.whl",
             readme,
         )
         self.assertIn("specfactory init --dry-run", readme)

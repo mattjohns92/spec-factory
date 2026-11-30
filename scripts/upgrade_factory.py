@@ -34,7 +34,8 @@ WORKSPACE_MANIFEST_PATH = readiness.WORKSPACE_MANIFEST_PATH
 RECORD_NAME = "upgrade-record.json"
 _VERSION_PATTERN = re.compile(r"specfactory-(\d+)\.(\d+)\.(\d+)")
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
-_KNOWN_PATHS = (*MANAGED_FILES, WORKSPACE_MANIFEST_PATH)
+_RECOVERY_PATHS = (*MANAGED_FILES, "scripts/factory_workflow.py", ".github/hooks/factory-workflow.json")
+_KNOWN_PATHS = (*_RECOVERY_PATHS, WORKSPACE_MANIFEST_PATH)
 
 
 def _before_apply(relative):
@@ -246,7 +247,7 @@ def _records(base):
 def _valid_entry(entry):
     return (
         isinstance(entry, dict)
-        and entry.get("path") in (*MANAGED_FILES, MANIFEST_PATH)
+        and entry.get("path") in (*_RECOVERY_PATHS, MANIFEST_PATH)
         and entry.get("backup") in (None, "files/" + str(entry.get("path")))
     )
 
@@ -295,7 +296,7 @@ def _recovery_inventory(root, base, emit, *, finishing=None):
                         unresolved.append(path)
         unresolved.extend(os.path.join(directory, name) for name in sorted(os.listdir(directory))
                           if name not in (RECORD_NAME, "files", "displaced"))
-    destinations = [os.path.join(root, *relative.split("/")) for relative in (*MANAGED_FILES, MANIFEST_PATH)]
+    destinations = [os.path.join(root, *relative.split("/")) for relative in (*_RECOVERY_PATHS, MANIFEST_PATH)]
     legacy_temps = {install._temp_name(path) for path in destinations}
     for parent in sorted({os.path.dirname(path) for path in destinations}):
         if install._ancestor_problem(parent) is None:

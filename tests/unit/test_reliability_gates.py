@@ -33,27 +33,15 @@ class InstructionWordingGuards(unittest.TestCase):
                 self.assertIn(phrase, text, f"{root.name}/{relative} is missing: {phrase}")
 
     def test_completion_gate(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "has finished and returned its result",
-                "`list_agents` or `read_agent`",
-                "actual changed files",
-                "pending, partial, or blocked",
-                "a planned or described check is not completed verification",
-            ))
         self.assert_phrases(LEAD, (
-            "within the approved scope and the baseline",
-            "required verification has completed successfully",
-            "including `[x]` in `tasks.md`",
+            "wait for its actual result",
+            "do not mark a task complete until the work and required checks are complete",
         ))
+        self.assert_phrases(HANDOFF, ("finish and inspect the assigned work before marking it complete",))
 
     def test_review_gate_in_lead_and_handoff(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "actual diff" if relative == LEAD else "test evidence",
-                "cannot be a pass",
-                "test evidence",
-            ))
+        self.assert_phrases(LEAD, ("inspect the actual change and approved requirements",))
+        self.assert_phrases(HANDOFF, ("actual final change", "test evidence"))
 
     def test_reviewer_must_name_inspected_artifacts_and_cannot_pass_without_them(self):
         self.assert_phrases(REVIEWER, (
@@ -68,72 +56,29 @@ class InstructionWordingGuards(unittest.TestCase):
         ))
 
     def test_independent_review_requires_runtime_evidence_and_is_recorded(self):
-        for relative in (LEAD, HANDOFF, REVIEWER):
-            self.assert_phrases(relative, ("self-review",))
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, ("independent only when", "evidenc"))
-        self.assert_phrases(LEAD, ("record that label and its runtime evidence",))
-        self.assert_phrases(HANDOFF, ("record the label and its runtime evidence",))
+        self.assert_phrases(LEAD, ("never invent independent review or enforcement",))
+        self.assert_phrases(HANDOFF, ("do not claim independent review or technical enforcement without evidence",))
+        self.assert_phrases(REVIEWER, ("self-review",))
 
     def test_stale_review_protection(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "record the reviewed state",
-                "invalidates the review for the affected changes",
-                "focused re-review of the final changes",
-                "owner-approved exception",
-            ))
-        self.assert_phrases(LEAD, ("by engineer or by you",))
-        self.assert_phrases(HANDOFF, ("by engineer or by factory lead",))
+        self.assert_phrases(LEAD, ("if code changes after review, obtain a focused review of the final change",))
+        self.assert_phrases(HANDOFF, ("if later changes affect reviewed code, obtain a focused re-review",))
 
     def test_decomposition_without_numeric_limits(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "independently verifiable tasks",
-                "explicit scope" if relative == LEAD else "completion condition",
-                "numeric",
-            ))
-        self.assert_phrases(LEAD, ("expected outputs, and a completion condition",))
+        self.assert_phrases(LEAD, ("delegate bounded work", "relevant artifacts and paths"))
+        self.assert_phrases(HANDOFF, ("bounded objective", "completion condition"))
 
     def test_qa_gate(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "completed qa assessment or an explicit, owner-approved exception",
-                "unfinished qa",
-                "not a fixed sequence of specialists",
-            ))
-        self.assert_phrases(LEAD, ("which tests were executed, which were skipped, and which are still required",))
-        self.assert_phrases(HANDOFF, ("checks executed, checks skipped, and checks still required",))
+        self.assert_phrases(LEAD, ("do not present unfinished qa or review as complete", "tests and outcomes, skipped checks"))
+        self.assert_phrases(HANDOFF, ("report incomplete qa or review honestly", "skipped or unavailable checks"))
 
     def test_existing_work_protection(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "child repository separately",
-                "`git add .`",
-                "`git add -a`",
-                "`git commit -a`",
-            ))
-        self.assert_phrases(LEAD, (
-            "`git rev-parse head`",
-            "`git status --porcelain`",
-            "escalate to the owner before proceeding",
-            "compare the working tree with the baseline",
-            "report any unexpected change immediately",
-            "do not modify unrelated existing work",
-        ))
+        self.assert_phrases(LEAD, ("working-tree baseline", "do not disturb unrelated work"))
+        self.assert_phrases(HANDOFF, ("preserve existing work",))
 
     def test_approval_and_permission_evidence_are_kept_distinct(self):
-        for relative in (LEAD, HANDOFF):
-            self.assert_phrases(relative, (
-                "owner approval expressed in conversation",
-                "permission mode the runtime reports",
-                "permission decisions actually recorded in events",
-                "enforcement that has been independently demonstrated",
-                "conversational approval is not a technical control",
-                "allow all or autopilot",
-                "`permissionmode`",
-                "`agentmode`",
-            ))
+        self.assert_phrases(LEAD, ("do not treat conversational approval as a sandbox",))
+        self.assert_phrases(HANDOFF, ("do not claim independent review or technical enforcement without evidence",))
 
     def test_lead_keeps_edit_tool_and_reviewer_stays_read_only(self):
         lead = (REPOSITORY_ROOT / LEAD).read_text(encoding="utf-8")

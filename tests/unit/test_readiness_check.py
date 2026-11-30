@@ -480,6 +480,12 @@ class ReadinessCheckTests(unittest.TestCase):
             json.dumps({"version": 1, "hooks": {"preToolUse": [entry]}}),
         )
 
+    def test_empty_hook_configuration_has_no_active_hooks(self):
+        self.write(".github/hooks/factory-policy.json", '{"version": 1, "hooks": {}}')
+        result = self.results()["interactive-hooks"]
+        self.assertEqual(result.status, readiness.PASS)
+        self.assertIn("no repository hooks declared", result.finding)
+
     def test_hook_script_outside_root_fails(self):
         outside = Path(self.temporary_directory.name) / "evil.ps1"
         outside.write_text("x", encoding="utf-8")
@@ -775,7 +781,7 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 11)
+        self.assertEqual(len(readiness.MANAGED_FILES), 9)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()
