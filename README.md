@@ -14,29 +14,31 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Open a terminal at the root of your existing Spec Kit project, then run the `v0.1.5` wheel directly from GitHub Releases:
+Open a terminal at the root of your existing Spec Kit project, then run the `v0.1.7` wheel directly from GitHub Releases:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init
 ```
+
+The v0.1.6 hook can block legitimate free-form `apply_patch` specification writes. v0.1.7 corrects this while retaining the existing write restrictions.
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed files only when they are absent, never overwrites existing files, writes an install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
 
 To preview without setup commands, prompts, or project writes:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init --dry-run
 ```
 
 This command downloads the published wheel from GitHub Releases; it does not use PyPI.
 
 ### Multi-Repository VS Code Workspaces
 
-Workspace installation is supported by the `v0.1.5` wheel. From the directory that contains your workspace, preview first, then install:
+Workspace installation is supported by the `v0.1.7` wheel. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.5/specfactory-0.1.5-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
 The target must be a Gitless workspace root outside any Git working tree and contain at least two independent child Git repositories. Spec Factory reads each child repository's path, branch, HEAD, and working-tree state, then installs one shared set of agents and scripts at the workspace root. It does not write files or Git metadata in child repositories, initialize Git at the root, change Git excludes, or prompt for model preferences. `.factory/workspace.json` records the child paths found during installation; readiness reports live child state and notes later inventory changes.
@@ -49,20 +51,20 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Upgrading an Existing Installation
 
-**Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save can be overwritten, and deeply nested Windows backups can fail. v0.1.6 refuses automatic upgrades before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by side instead:
+**Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save can be overwritten, and deeply nested Windows backups can fail. v0.1.7 refuses automatic upgrades before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by side instead:
 
 ```powershell
-uvx --from "<path-to-v0.1.6-wheel>" specfactory init --target "C:\work\new-project" --dry-run
-uvx --from "<path-to-v0.1.6-wheel>" specfactory init --target "C:\work\new-project"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init --target "C:\work\new-project" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.7/specfactory-0.1.7-py3-none-any.whl" specfactory init --target "C:\work\new-project"
 ```
 
 1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
 2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
 3. Preview and run fresh `init` in the new location. Do not copy the old install manifest, workspace inventory, or the managed files wholesale; a project copy that already contains managed files may be refused. Leave the installer-generated manifest and inventory in place.
-4. Compare the old and new Spec Kit configuration, `.factory/model-preferences.json`, custom agents, and other local changes. Migrate only the changes you approve. Keep preferences local and out of Git. Port agent customizations selectively without silently replacing the bundled profiles.
+4. Compare the old and new `specs/` contents, Spec Kit configuration, `.factory/model-preferences.json`, custom agents, and other local changes. Preserve existing specifications and their associated records, including uncommitted and untracked files; check for collisions before copying and never overwrite newer work. Migrate only the changes you approve. Keep preferences local and out of Git. Port agent customizations selectively without silently replacing the bundled profiles.
 5. Run `python scripts/check_factory_readiness.py --root .` in the new root. Verify the migrated configuration, Copilot agent discovery, and each child's refs and working-tree state before switching. Keep the original root available so you can switch back without copying over newer work.
 
-For a previously interrupted upgrade, use the v0.1.6 `specfactory upgrade --recover --dry-run --target <original-root>` first. Recovery reports unresolved material by exact path, including unexpected files, directories, or links beside the transaction journal. It preserves those entries, exits nonzero, and does not mark the transaction recovered. Compare live files with `files` and `displaced` under the reported backup (inside the Git directory or `.factory/upgrade-backups` for a workspace). Preserve all versions in a separate location before resolving manually. If the preview finds no conflicts and you choose to restore eligible files, re-run without `--dry-run`; ownership is checked again. Recovery is not a migration step.
+For a previously interrupted upgrade, use the v0.1.7 `specfactory upgrade --recover --dry-run --target <original-root>` first. Recovery reports unresolved material by exact path, including unexpected files, directories, or links beside the transaction journal. It preserves those entries, exits nonzero, and does not mark the transaction recovered. Compare live files with `files` and `displaced` under the reported backup (inside the Git directory or `.factory/upgrade-backups` for a workspace). Preserve all versions in a separate location before resolving manually. If the preview finds no conflicts and you choose to restore eligible files, re-run without `--dry-run`; ownership is checked again. Recovery is not a migration step.
 
 ### Choose Factory Lead
 

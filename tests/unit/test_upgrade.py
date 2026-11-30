@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 import check_factory_readiness as readiness  # noqa: E402
 import install_factory as installer  # noqa: E402
 import upgrade_factory as upgrade  # noqa: E402
-from specfactory import bundle, cli  # noqa: E402
+from specfactory import __version__, bundle, cli  # noqa: E402
 from tests.unit.test_installer import FakeReadiness, Runner, specify_on_path  # noqa: E402
 
 
@@ -30,7 +30,7 @@ MANIFEST = readiness.MANIFEST_PATH
 PREFERENCES = readiness.PREFERENCES_PATH
 WORKSPACE_INDEX = readiness.WORKSPACE_MANIFEST_PATH
 OLD_VERSION = "specfactory-0.1.1"
-BUNDLED_VERSION = "specfactory-0.1.6"
+BUNDLED_VERSION = f"specfactory-{__version__}"
 
 
 class UpgradeCase(unittest.TestCase):

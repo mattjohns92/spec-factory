@@ -11,6 +11,7 @@ Standard library only. Three layers, kept deliberately separate:
 """
 
 import argparse
+from collections import Counter
 import datetime
 import hashlib
 import json
@@ -1399,7 +1400,52 @@ def _normalize_target(root, value):
     return posix(os.path.normcase(str(relative)))
 
 
-def tool_paths(root, tool_input, *, move=False):
+def _patch_sections(text):
+    lines = text.splitlines()
+    if len(lines) < 3 or lines[0] != "*** Begin Patch" or lines[-1] != "*** End Patch":
+        raise ValueError("malformed patch")
+    sections = []
+    operation = None
+    can_move = False
+    ended = False
+    has_addition = False
+    has_change = False
+    for line in lines[1:-1]:
+        header = re.fullmatch(r"\*\*\* (Add|Update|Delete) File: (.+)", line)
+        if header:
+            if operation == "Add" and not has_addition:
+                raise ValueError("malformed patch")
+            operation = header.group(1)
+            sections.append({"operation": operation, "source": header.group(2), "destination": None, "lines": []})
+            can_move = operation == "Update"
+            ended = False
+            has_addition = False
+            has_change = False
+        elif can_move and line.startswith("*** Move to: "):
+            sections[-1]["destination"] = line[len("*** Move to: "):]
+            can_move = False
+        elif operation == "Add" and line.startswith("+"):
+            can_move = False
+            has_addition = True
+            sections[-1]["lines"].append(line)
+        elif operation == "Update" and not ended and (
+            line.startswith(("+", "-", " ")) or line == "@@" or line.startswith("@@ ")
+        ):
+            can_move = False
+            has_change = True
+            sections[-1]["lines"].append(line)
+        elif operation == "Update" and not ended and has_change and line == "*** End of File":
+            can_move = False
+            ended = True
+            sections[-1]["lines"].append(line)
+        else:
+            raise ValueError("malformed patch")
+    if not sections or (operation == "Add" and not has_addition):
+        raise ValueError("patch has no file targets")
+    return sections
+
+
+def tool_paths(root, tool_input, *, move=False, patch=False):
     found = _strings(tool_input, PATH_KEYS, [])
     if move:
         for keys in (MOVE_SOURCE_KEYS, MOVE_DESTINATION_KEYS):
@@ -1407,8 +1453,17 @@ def tool_paths(root, tool_input, *, move=False):
             if not endpoints or any(not isinstance(value, str) or not value.strip() for value in endpoints):
                 raise ValueError("a move or rename requires identifiable source and destination paths")
             found.extend(endpoints)
-    for text in _strings(tool_input, ("input", "patch"), []):
-        found += re.findall(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", text, re.MULTILINE)
+    texts = _strings(tool_input, ("input", "patch"), [])
+    if patch:
+        if len(texts) != 1:
+            raise ValueError("patch requires exactly one input")
+        for section in _patch_sections(texts[0]):
+            found.append(section["source"])
+            if section["destination"] is not None:
+                found.append(section["destination"])
+    else:
+        for text in texts:
+            found += re.findall(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", text, re.MULTILINE)
     if not found:
         return []
     return list(dict.fromkeys(_normalize_target(root, value) for value in found))
@@ -1607,6 +1662,81 @@ def _checked_task_ids(tool_input):
     return ids
 
 
+def _patch_task_ids(root, text):
+    sections = _patch_sections(text)
+    paths = Counter(
+        _normalize_target(root, value)
+        for section in sections
+        for value in (section["source"], section["destination"])
+        if value is not None
+    )
+    ids = []
+    for section in sections:
+        source = _normalize_target(root, section["source"])
+        destination = _normalize_target(root, section["destination"]) if section["destination"] is not None else source
+        if section["operation"] == "Delete" or not destination.casefold().endswith("tasks.md"):
+            continue
+        if paths[source] > 1 or (destination != source and paths[destination] > 1):
+            raise ValueError("multiple patch operations affect a task file or its source")
+        before = []
+        if section["operation"] == "Update":
+            before = (Path(root) / source).read_text(encoding="utf-8").splitlines()
+        states = [(before, 0)]
+        if section["operation"] == "Add":
+            states = [([line[1:] for line in section["lines"]], 0)]
+        else:
+            old, new = [], []
+            for line in section["lines"] + ["@@"]:
+                if line.startswith("@@") or line == "*** End of File":
+                    if old or new:
+                        next_states = []
+                        state_lines = 0
+                        for after, cursor in states:
+                            matches = [index for index in range(cursor, len(after) - len(old) + 1)
+                                       if after[index:index + len(old)] == old]
+                            if line == "*** End of File":
+                                matches = [index for index in matches if index + len(old) == len(after)]
+                            if old and len(matches) > 1:
+                                raise ValueError("task patch context is missing or ambiguous")
+                            for index in matches:
+                                # An insertion-only hunk does not identify a unique position.
+                                state_lines += len(after) - len(old) + len(new)
+                                if len(next_states) >= 4096 or state_lines > 2000000:
+                                    raise ValueError("task patch has too many possible insertion results")
+                                result = after[:index] + new + after[index + len(old):]
+                                next_states.append((result, index + len(new)))
+                        if not next_states:
+                            raise ValueError("task patch context is missing or ambiguous")
+                        states = next_states
+                        old, new = [], []
+                    if line.startswith("@@ "):
+                        anchor = line[3:]
+                        anchored = []
+                        for after, cursor in states:
+                            matches = [index for index in range(cursor, len(after)) if after[index] == anchor]
+                            if len(matches) > 1:
+                                raise ValueError("task patch anchor is missing or ambiguous")
+                            if matches:
+                                anchored.append((after, matches[0] + 1))
+                        if not anchored:
+                            raise ValueError("task patch anchor is missing or ambiguous")
+                        states = anchored
+                elif line.startswith(" "):
+                    old.append(line[1:])
+                    new.append(line[1:])
+                elif line.startswith("-"):
+                    old.append(line[1:])
+                elif line.startswith("+"):
+                    new.append(line[1:])
+        previous = Counter(match.group(2) for match in TASK_LINE.finditer("\n".join(before))
+                           if match.group(1).lower() == "x") if source == destination else Counter()
+        for after, _ in states:
+            current = Counter(match.group(2) for match in TASK_LINE.finditer("\n".join(after))
+                              if match.group(1).lower() == "x")
+            ids.extend((current - previous).elements())
+    return ids
+
+
 def decide(root, payload, role=None):
     """Return ('allow'|'deny', reason). Pure function of the payload and on-disk workflow state."""
     name = payload.get("tool_name") or payload.get("toolName") or ""
@@ -1615,7 +1745,9 @@ def decide(root, payload, role=None):
         try:
             tool_input = json.loads(tool_input)
         except ValueError:
-            tool_input = {"command": tool_input}
+            pass
+        if isinstance(tool_input, str):
+            tool_input = {"input" if name.lower() == "apply_patch" else "command": tool_input}
     runtime = Runtime(root)
     blockers = runtime.open_decisions()
     block_text = (
@@ -1689,7 +1821,7 @@ def decide(root, payload, role=None):
         return "allow", ""
     else:
         try:
-            paths = tool_paths(root, tool_input, move=is_move)
+            paths = tool_paths(root, tool_input, move=is_move, patch=lowered == "apply_patch")
             if is_move and any((Path(root) / path).is_dir() for path in paths):
                 raise ValueError("directory move or rename cannot be checked as a file write")
         except (OSError, ValueError) as error:
@@ -1726,7 +1858,12 @@ def decide(root, payload, role=None):
     if paths and any(path.endswith("tasks.md") for path in paths):
         unproven = []
         done = (record or {}).get("tasks", {})
-        for task_id in _checked_task_ids(tool_input):
+        try:
+            checked = (_patch_task_ids(root, _strings(tool_input, ("input", "patch"), [])[0])
+                       if lowered == "apply_patch" else _checked_task_ids(tool_input))
+        except (OSError, UnicodeError, ValueError) as error:
+            return "deny", f"Task write could not be safely checked: {error}."
+        for task_id in checked:
             if task_id not in done:
                 unproven.append(task_id)
         if unproven:

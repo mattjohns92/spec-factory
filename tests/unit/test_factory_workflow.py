@@ -1450,6 +1450,177 @@ class HookDecisionTests(WorkflowCase):
         self.baseline_again()
         self.denied("apply_patch", {"input": patch}, containing="uncommitted work")
 
+    def test_recorded_freeform_apply_patch_creates_new_specification(self):
+        self.baseline()
+        patch = ("*** Begin Patch\n"
+                 "*** Add File: specs\\001-sports-research-mvp\\spec.md\n"
+                 "+# Feature Specification: Sports Research MVP\n"
+                 "*** End Patch\n")
+        payload = {"cwd": str(self.root), "sessionId": "repro", "timestamp": 1796002212000,
+                   "toolName": "apply_patch", "toolArgs": patch}
+        self.assertIsNone(self.hook("pretool", payload, role="lead"))
+
+    def test_freeform_patch_checks_every_target_and_rejects_malformed_input(self):
+        self.baseline()
+        valid = "*** Begin Patch\n*** Add File: specs/new/spec.md\n+draft\n"
+        for patch in (
+            "",
+            "*** Begin Patch\n*** End Patch\n",
+            "*** Begin Patch\n*** Add File: specs/new/spec.md\n*** End Patch\n",
+            valid,
+            valid + "*** Invalid File: src/app.py\n+bad\n*** End Patch\n",
+            valid + "*** Add File: src/app.py\n+bad\n*** End Patch\n",
+            valid + "*** Add File: specs-other/spec.md\n+bad\n*** End Patch\n",
+            valid + "*** Add File: .factory/runtime/decisions.json\n+bad\n*** End Patch\n",
+            valid + "*** Add File: ../outside.md\n+bad\n*** End Patch\n",
+            valid + "unprefixed content\n*** End Patch\n",
+        ):
+            with self.subTest(patch=patch):
+                self.denied("apply_patch", patch, role="lead")
+                self.denied("apply_patch", {"input": patch}, role="lead")
+        self.allowed("apply_patch", valid + "*** Add File: specs/new/other.md\n+draft\n*** End Patch\n", role="lead")
+        self.denied("run_in_terminal", {"command": valid + "*** End Patch\n"}, role="lead")
+
+    def test_freeform_patch_preserves_move_and_task_completion_restrictions(self):
+        self.baseline()
+        move = ("*** Begin Patch\n*** Update File: specs/from.md\n"
+                "*** Move to: .factory/runtime/decisions.json\n@@\n-old\n+new\n*** End Patch\n")
+        self.denied("apply_patch", move, role="lead", containing="protected")
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n"
+                 "@@\n-- [ ] T001 implement odometer\n+- [X] T001 implement odometer\n*** End Patch\n")
+        for value in (patch, {"input": patch}):
+            self.denied("apply_patch", value, role="lead", containing="no passing completion record")
+
+    def test_freeform_patch_respects_owner_scope_and_existing_work(self):
+        self.edit("src/wip.py", "uncommitted work\n")
+        self.baseline()
+        quote = f"authorize lead-implementation writes for src/app.py in {FEATURE}"
+        self.prompt(quote)
+        code, text = self.call("exception", "--kind", "lead-implementation", "--scope", "src/app.py",
+                               "--reason", "one-file correction", "--quote", quote)
+        self.assertEqual(code, 0, text)
+        approved = "*** Begin Patch\n*** Update File: src/app.py\n@@\n-version = 1\n+version = 2\n"
+        self.allowed("apply_patch", approved + "*** End Patch\n", role="lead")
+        self.denied("apply_patch", approved + "*** Add File: src/other.py\n+bad\n*** End Patch\n",
+                    role="lead", containing="explicit scope")
+        self.denied("apply_patch", approved + "*** Update File: src/wip.py\n@@\n-old\n+new\n*** End Patch\n",
+                    role="lead", containing="uncommitted work")
+
+    def test_patch_task_checkbox_with_id_in_context_requires_completion(self):
+        self.write(f"{FEATURE}/tasks.md", "- [ ]\nT001 implement odometer\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-- [ ]\n+- [X]\n T001 implement odometer\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="no passing completion record")
+
+    def test_patch_move_to_tasks_checks_existing_checked_tasks(self):
+        self.write(f"{FEATURE}/draft.md", "old heading\n- [X] T001 implement odometer\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/draft.md\n"
+                 f"*** Move to: {FEATURE}/tasks.md\n@@\n-old heading\n+new heading\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="no passing completion record")
+
+    def test_patch_task_check_is_isolated_from_other_files(self):
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-- [ ] T001 implement odometer\n+- [ ] T001 implement odometer revised\n"
+                 f"*** Update File: {FEATURE}/notes.md\n@@\n-old note\n"
+                 "+Checklist: [X] reviewed\n*** End Patch\n")
+        self.allowed("apply_patch", patch, role="lead")
+
+    def test_patch_eof_marker_without_update_change_is_malformed(self):
+        self.baseline()
+        patch = f"*** Begin Patch\n*** Update File: {FEATURE}/spec.md\n*** End of File\n*** End Patch\n"
+        self.denied("apply_patch", patch, role="lead", containing="malformed patch")
+
+    def test_patch_checks_full_result_when_task_id_changes_outside_checkbox_context(self):
+        self.write(f"{FEATURE}/tasks.md", "- [X]\nT001 implement odometer\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-T001 implement odometer\n+T002 implement odometer\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="T002")
+
+    def test_patch_move_to_tasks_allows_unchecking_the_existing_task(self):
+        self.write(f"{FEATURE}/draft.md", "- [X] T001 implement odometer\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/draft.md\n"
+                 f"*** Move to: {FEATURE}/tasks.md\n@@\n"
+                 "-- [X] T001 implement odometer\n+- [ ] T001 implement odometer\n*** End Patch\n")
+        self.allowed("apply_patch", patch, role="lead")
+
+    def test_patch_addition_to_tasks_requires_the_matching_completion_record(self):
+        self.baseline()
+        patch = "*** Begin Patch\n*** Add File: specs/new/tasks.md\n+- [X] T001 task\n*** End Patch\n"
+        self.denied("apply_patch", patch, role="lead", containing="no passing completion record")
+        record = fw.load_record(self.root)
+        record["tasks"]["T001"] = {}
+        fw.save_record(self.root, record)
+        self.allowed("apply_patch", patch, role="lead")
+
+    def test_patch_task_file_rejects_ambiguous_context_and_multiple_operations(self):
+        self.write(f"{FEATURE}/tasks.md", "- [ ] T001 task\n- [ ] T001 task\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-- [ ] T001 task\n+- [X] T001 task\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="context is missing or ambiguous")
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-- [ ] T001 task\n+- [ ] T001 revised\n"
+                 f"*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-- [ ] T001 task\n+- [ ] T001 revised again\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="multiple patch operations")
+
+    def test_patch_task_examples_do_not_mask_new_completions(self):
+        self.write(f"{FEATURE}/tasks.md", "Example: [X] T001 means done\n- [ ] T001 implement\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "-Example: [X] T001 means done\n+Example: use the checkbox\n"
+                 "-- [ ] T001 implement\n+- [X] T001 implement\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="no passing completion record")
+        example = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                   "-Example: [X] T001 means done\n+Example: [X] T002 means done\n*** End Patch\n")
+        self.allowed("apply_patch", example, role="lead")
+
+    def test_patch_insertion_only_allows_unchecked_tasks_but_rejects_completions(self):
+        self.baseline()
+        prefix = f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+        self.allowed("apply_patch", prefix + "+- [ ] T003 new task\n*** End Patch\n", role="lead")
+        self.denied("apply_patch", prefix + "+- [X] T003 new task\n*** End Patch\n",
+                    role="lead", containing="no passing completion record")
+        record = fw.load_record(self.root)
+        record["tasks"]["T003"] = {}
+        fw.save_record(self.root, record)
+        self.allowed("apply_patch", prefix + "+- [X] T003 new task\n*** End Patch\n", role="lead")
+
+    def test_patch_insertion_checks_every_possible_location_for_split_task_completion(self):
+        self.write(f"{FEATURE}/tasks.md", "heading\n- [X]\nend\n")
+        self.commit_all()
+        self.baseline()
+        patch = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                 "+T003 new task\n*** End Patch\n")
+        self.denied("apply_patch", patch, role="lead", containing="no passing completion record")
+
+    def test_patch_insertion_followed_by_hunk_or_anchor_filters_unreachable_candidates(self):
+        self.baseline()
+        prefix = (f"*** Begin Patch\n*** Update File: {FEATURE}/tasks.md\n@@\n"
+                  "+New introduction\n")
+        tail = "-- [ ] T001 implement odometer\n+- [ ] T001 implement revised\n*** End Patch\n"
+        self.allowed("apply_patch", prefix + "@@\n" + tail, role="lead")
+        self.denied("apply_patch", prefix + "@@\n" + tail.replace("+- [ ]", "+- [X]"),
+                    role="lead", containing="no passing completion record")
+        anchor = "@@ - [ ] T001 implement odometer\n"
+        later = "-- [ ] T002 add tests\n+- [ ] T002 add more tests\n*** End Patch\n"
+        self.allowed("apply_patch", prefix + anchor + later, role="lead")
+        self.denied("apply_patch", prefix + "@@\n-missing\n+new\n*** End Patch\n",
+                    role="lead", containing="context is missing or ambiguous")
+        self.denied("apply_patch", prefix + "@@ missing anchor\n" + later,
+                    role="lead", containing="anchor is missing or ambiguous")
+
     def baseline_again(self):
         os.remove(self.root / FEATURE / "factory-record.json")
         self.baseline()

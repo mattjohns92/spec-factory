@@ -454,7 +454,7 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
     def emit(text=""):
         print(text, file=stdout)
 
-    parser = argparse.ArgumentParser(description="Inspect or recover an interrupted upgrade. Automatic upgrades are disabled in v0.1.6.")
+    parser = argparse.ArgumentParser(description="Inspect or recover an interrupted upgrade. Automatic upgrades are disabled since v0.1.6.")
     parser.add_argument("--target", required=True, help="project or workspace root of the installation")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
     parser.add_argument(
@@ -473,7 +473,7 @@ def main(argv=None, runner=readiness.default_runner, environment=None, stdout=No
 
     if not arguments.recover:
         return refuse(
-            "Automatic upgrades are disabled in v0.1.6. Keep the existing installation and use "
+            "Automatic upgrades are disabled since v0.1.6. Keep the existing installation and use "
             "`specfactory init` in a separate location, then migrate approved changes side by side (see the README)."
         )
 

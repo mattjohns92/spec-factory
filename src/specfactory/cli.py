@@ -477,7 +477,7 @@ def _build_parser():
     upgrade = commands.add_parser(
         "upgrade",
         help="inspect or recover an interrupted upgrade; automatic upgrades are disabled",
-        description="Automatic upgrades are disabled in v0.1.6. Use --recover for interrupted upgrades.",
+        description="Automatic upgrades are disabled since v0.1.6. Use --recover for interrupted upgrades.",
     )
     upgrade.add_argument("--target", help="installation root (default: current directory)")
     upgrade.add_argument("--dry-run", action="store_true", help="read-only preview; no prompts or writes")
@@ -645,7 +645,7 @@ def _upgrade(arguments, target, *, stdout, environment, script, input_fn, intera
         print(text, file=stdout)
 
     if not arguments.recover:
-        emit("Automatic upgrades are disabled in v0.1.6. Nothing was written. Keep the existing installation "
+        emit("Automatic upgrades are disabled since v0.1.6. Nothing was written. Keep the existing installation "
              "and use `specfactory init` in a separate location, then migrate approved changes side by side (see the README).")
         return EXIT_REFUSED
 

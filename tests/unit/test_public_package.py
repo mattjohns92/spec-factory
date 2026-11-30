@@ -205,10 +205,11 @@ class DistributionMetadataTests(unittest.TestCase):
 
     def test_release_readme_uses_the_versioned_github_wheel(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        version = load_pyproject()["project"]["version"]
         self.assertIn("uvx --from", readme)
         self.assertIn(
-            "github.com/mattjohns92/spec-factory/releases/download/v0.1.5/"
-            "specfactory-0.1.5-py3-none-any.whl",
+            f"github.com/mattjohns92/spec-factory/releases/download/v{version}/"
+            f"specfactory-{version}-py3-none-any.whl",
             readme,
         )
         self.assertIn("specfactory init --dry-run", readme)
