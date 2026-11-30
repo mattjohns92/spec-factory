@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "preset": "balanced",
+  "tiers": {
+    "budget": "GPT-6.1 Terra (copilot)",
+    "balanced": "GPT-6.2 Sol (copilot)",
+    "quality": "Claude Opus 5.5 (copilot)"
+  },
+  "overrides": {
+    "architect": "gpt-6.2-sol",
+    "engineer": "gpt-6.2-sol",
+    "qa-engineer": "gpt-6.1-terra",
+    "code-reviewer": "claude-sonnet-5.5"
+  }
+}

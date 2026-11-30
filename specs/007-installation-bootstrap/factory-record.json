@@ -1,0 +1,189 @@
+{
+  "baseline": {
+    "dirty": {
+      "README.md": "14970561136e3a887873b09867e127c155ef15fb334b8b47fa8a02cf86646ef1",
+      "RELEASING.md": "d09e58612bdada34a33bb343783f4088bcbb50f213597e29b48462d8938620a3",
+      "pyproject.toml": "b003232dbb023443fa16162ecc2e3d4a0721ab4b310429f4fa5dfc4d2b2a0434",
+      "scripts/upgrade_factory.py": "4c0ce261c13df24dfb20dbef6f200a1254bc153992c5784a36fdce59124a1c25",
+      "src/specfactory/__init__.py": "d49fbd415c9d522b79090d1a39bd6c07a71cfa3ef4ee4da76a575b242929644d",
+      "src/specfactory/assets/BUNDLE_VERSION": "25bff5a1901ef4a4f6a740186734fa53cb1200f7f88fa85f89e134dac922724f",
+      "src/specfactory/assets/scripts/upgrade_factory.py": "4c0ce261c13df24dfb20dbef6f200a1254bc153992c5784a36fdce59124a1c25",
+      "tests/unit/test_upgrade.py": "c3305b081f6560f922c8a2d8a7e57cb8131de9e7136e7e6b62cd8e6b22c3fdb5"
+    },
+    "heads": {
+      ".": "f131c72c529c578367772dd1fc908dc588b76a46"
+    }
+  },
+  "created": "2026-11-29T22:12:09.688610Z",
+  "delegations": [],
+  "exceptions": [],
+  "feature": "specs/007-installation-bootstrap",
+  "qa": [],
+  "reviews": [],
+  "runs": [
+    {
+      "at": "2026-11-29T22:57:40.796968Z",
+      "check": "Reproduce unexpected transaction root file being ignored in preview and execution",
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "tests.unit.test_upgrade.RollbackTests.test_recovery_preserves_unjournaled_file_beside_journal"
+      ],
+      "exit": 1,
+      "files": {
+        "README.md": "b4a5cee459820341569035eccbc27460608971e0cf7a70d6b202159f476a1f3a",
+        "RELEASING.md": "c402da05dfc87afbc78fd4c48436f25e448f9d210071ac3bad62b7c3e0e79d01",
+        "scripts/upgrade_factory.py": "441dbc8d435605a543f73bccc1fd5e5bd73cef241749a55f7df05f631b46dd89",
+        "src/specfactory/assets/scripts/upgrade_factory.py": "441dbc8d435605a543f73bccc1fd5e5bd73cef241749a55f7df05f631b46dd89",
+        "src/specfactory/cli.py": "d4ac77346a8b696f27578efc390ef65407ab77c26e03315c5d5133ad1f06e108",
+        "tests/unit/test_upgrade.py": "ecc33f6d4a9cae5a1fd332a27d93aefdc972f6771054304ca2723a211990c79e"
+      },
+      "id": "RUN-1",
+      "label": "qa-run-3-repro",
+      "output_sha256": "9aefb9c7b86b8ec6ecc69802a41f3e7563371824f8677aa813ff81d23b438b12",
+      "paths": [
+        "tests/unit/test_upgrade.py",
+        "scripts/upgrade_factory.py"
+      ],
+      "started": "2026-11-29T22:57:38.709312Z",
+      "state": "a389de773bc77941982b6758d814dd31d0f9d7bfcd3bf5dbadd8decb94ccb3ad",
+      "tail": "rade.py\", line 607, in test_recovery_preserves_unjournaled_file_beside_journal\r\n    self.assertEqual(journal.read_bytes(), journal_bytes)\r\nAssertionError: b'{\\n  \"version\": 2,\\n  \"status\": \"rolled-ba[157 chars]n}\\n' != b'{\"version\": 2, \"status\": \"applying\", \"entr[109 chars]\"}]}'\r\n\r\n----------------------------------------------------------------------\r\nRan 1 test in 1.537s\r\n\r\nFAILED (failures=3)\r\n",
+      "tasks": []
+    },
+    {
+      "at": "2026-11-29T23:00:14.422115Z",
+      "check": "Verify QA RUN-3 and all upgrade and recovery tests",
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "tests.unit.test_upgrade"
+      ],
+      "exit": 0,
+      "files": {
+        "README.md": "ccacd732a561d104c0bdda1c003a5da790dd97850a8a063d6dc26d7cc9ddd6c6",
+        "RELEASING.md": "c402da05dfc87afbc78fd4c48436f25e448f9d210071ac3bad62b7c3e0e79d01",
+        "scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/assets/scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/cli.py": "d4ac77346a8b696f27578efc390ef65407ab77c26e03315c5d5133ad1f06e108",
+        "tests/unit/test_upgrade.py": "ecc33f6d4a9cae5a1fd332a27d93aefdc972f6771054304ca2723a211990c79e"
+      },
+      "id": "RUN-2",
+      "label": "qa-run-3-focused",
+      "output_sha256": "fbd2a15171fbe8d1cc79f25539738901915d2c6fcb255fbb621ceda6b2103829",
+      "paths": [
+        "scripts/upgrade_factory.py",
+        "src/specfactory/assets/scripts/upgrade_factory.py",
+        "tests/unit/test_upgrade.py"
+      ],
+      "started": "2026-11-29T22:58:08.378720Z",
+      "state": "992daac8d83d30376c2e56875878804ede4f9373b716cf8952756776bc2ef80b",
+      "tail": "................................................s....................\r\n----------------------------------------------------------------------\r\nRan 69 tests in 125.116s\r\n\r\nOK (skipped=1)\r\n",
+      "tasks": []
+    },
+    {
+      "at": "2026-11-29T23:14:12.873832Z",
+      "check": "Run the full product and distribution suite on the final recovery inventory correction",
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-t",
+        "."
+      ],
+      "exit": 0,
+      "files": {
+        "README.md": "ccacd732a561d104c0bdda1c003a5da790dd97850a8a063d6dc26d7cc9ddd6c6",
+        "RELEASING.md": "c402da05dfc87afbc78fd4c48436f25e448f9d210071ac3bad62b7c3e0e79d01",
+        "scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/assets/scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/cli.py": "d4ac77346a8b696f27578efc390ef65407ab77c26e03315c5d5133ad1f06e108",
+        "tests/unit/test_upgrade.py": "ecc33f6d4a9cae5a1fd332a27d93aefdc972f6771054304ca2723a211990c79e"
+      },
+      "id": "RUN-3",
+      "label": "qa-run-3-full-suite",
+      "output_sha256": "90ab5ee0dd5e3d1642c45af80ff0b130a4f8828ac7514b374aa262835d793b36",
+      "paths": [
+        "readme.md",
+        "scripts/upgrade_factory.py",
+        "src/specfactory/assets/scripts/upgrade_factory.py",
+        "tests/unit/test_upgrade.py"
+      ],
+      "started": "2026-11-29T23:00:19.460219Z",
+      "state": "992daac8d83d30376c2e56875878804ede4f9373b716cf8952756776bc2ef80b",
+      "tail": "-root must be an existing directory: C:\\Users\\matt\\AppData\\Local\\Temp\\tmplv0alz9_\\checkout\\missing\r\n................................................................................................................................................................s....................\r\n----------------------------------------------------------------------\r\nRan 667 tests in 832.754s\r\n\r\nOK (skipped=7)\r\n",
+      "tasks": []
+    },
+    {
+      "at": "2026-11-29T23:14:18.139507Z",
+      "check": "Verify that the working tree diff has no whitespace errors",
+      "command": [
+        "git",
+        "--no-pager",
+        "diff",
+        "--check"
+      ],
+      "exit": 0,
+      "files": {
+        "README.md": "ccacd732a561d104c0bdda1c003a5da790dd97850a8a063d6dc26d7cc9ddd6c6",
+        "RELEASING.md": "c402da05dfc87afbc78fd4c48436f25e448f9d210071ac3bad62b7c3e0e79d01",
+        "scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/assets/scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/cli.py": "d4ac77346a8b696f27578efc390ef65407ab77c26e03315c5d5133ad1f06e108",
+        "tests/unit/test_upgrade.py": "ecc33f6d4a9cae5a1fd332a27d93aefdc972f6771054304ca2723a211990c79e"
+      },
+      "id": "RUN-4",
+      "label": "qa-run-3-diff-check",
+      "output_sha256": "206e3388189e7b8cdaa041e6333060e033ce03cb6b60e2589a43feb78bb460d8",
+      "paths": [
+        "readme.md",
+        "scripts/upgrade_factory.py",
+        "src/specfactory/assets/scripts/upgrade_factory.py",
+        "tests/unit/test_upgrade.py"
+      ],
+      "started": "2026-11-29T23:14:17.930907Z",
+      "state": "992daac8d83d30376c2e56875878804ede4f9373b716cf8952756776bc2ef80b",
+      "tail": "warning: in the working copy of 'specs/007-installation-bootstrap/plan.md', LF will be replaced by CRLF the next time Git touches it\nwarning: in the working copy of 'src/specfactory/assets/BUNDLE_VERSION', LF will be replaced by CRLF the next time Git touches it\n",
+      "tasks": []
+    },
+    {
+      "at": "2026-11-29T23:14:18.610694Z",
+      "check": "Verify source and bundled upgrade scripts are byte-identical",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "fc",
+        "/b",
+        "scripts\\upgrade_factory.py",
+        "src\\specfactory\\assets\\scripts\\upgrade_factory.py"
+      ],
+      "exit": 0,
+      "files": {
+        "README.md": "ccacd732a561d104c0bdda1c003a5da790dd97850a8a063d6dc26d7cc9ddd6c6",
+        "RELEASING.md": "c402da05dfc87afbc78fd4c48436f25e448f9d210071ac3bad62b7c3e0e79d01",
+        "scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/assets/scripts/upgrade_factory.py": "5dbe5fb5ec88959cfcd54687c6b7991798be08096c7031c3d41f5abc235f8807",
+        "src/specfactory/cli.py": "d4ac77346a8b696f27578efc390ef65407ab77c26e03315c5d5133ad1f06e108",
+        "tests/unit/test_upgrade.py": "ecc33f6d4a9cae5a1fd332a27d93aefdc972f6771054304ca2723a211990c79e"
+      },
+      "id": "RUN-5",
+      "label": "qa-run-3-script-parity",
+      "output_sha256": "edd85b3e32e1a7cf30cdde95662f8f5dc2f7c4cd2d03e70c9c43c8c084aaf056",
+      "paths": [
+        "scripts/upgrade_factory.py",
+        "src/specfactory/assets/scripts/upgrade_factory.py"
+      ],
+      "started": "2026-11-29T23:14:18.388101Z",
+      "state": "992daac8d83d30376c2e56875878804ede4f9373b716cf8952756776bc2ef80b",
+      "tail": "Comparing files SCRIPTS\\upgrade_factory.py and SRC\\SPECFACTORY\\ASSETS\\SCRIPTS\\UPGRADE_FACTORY.PY\r\nFC: no differences encountered\r\n\r\n",
+      "tasks": []
+    }
+  ],
+  "tasks": {},
+  "version": 1
+}

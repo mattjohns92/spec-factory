@@ -1,0 +1,33 @@
+{
+  "baseline": {
+    "dirty": {
+      "README.md": "6754950b67da6e690ec1844b221a685f02567763ced5ee20753e95cc66de75eb"
+    },
+    "heads": {
+      ".": "95a72631f855530aacabaf0a77cddd72abe6a987"
+    }
+  },
+  "created": "2026-11-30T05:38:00.149082Z",
+  "delegations": [
+    {
+      "agent_id": null,
+      "asserted": true,
+      "at": "2026-11-30T05:39:48.853218Z",
+      "call": null,
+      "id": "D1",
+      "role": "engineer",
+      "source": "asserted",
+      "tasks": [
+        "T001",
+        "T002"
+      ]
+    }
+  ],
+  "exceptions": [],
+  "feature": "specs/008-speckit-terminal-compatibility",
+  "qa": [],
+  "reviews": [],
+  "runs": [],
+  "tasks": {},
+  "version": 1
+}
