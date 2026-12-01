@@ -46,6 +46,7 @@ ASSET_FILES = (
     ".github/agents/factory-lead.agent.md",
     ".github/agents/qa-engineer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
     "scripts/check_factory_readiness.py",
     "scripts/install_factory.py",
     "scripts/specialist_models.py",
@@ -77,6 +78,7 @@ MANAGED = (
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -443,6 +445,15 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertIn(f"{DIST_INFO}/licenses/LICENSE", members)
         self.assertIn(b"Copyright (c) 2026 Matthew Johns", members[f"{DIST_INFO}/licenses/LICENSE"])
 
+    def test_discovery_notice_is_in_both_archives(self):
+        relative = ".github/skills/requirements-discovery/SKILL.md"
+        wheel_skill = wheel_bytes()[f"specfactory/assets/{relative}"]
+        sdist_skill = sdist_bytes()[f"{SDIST_PREFIX}src/specfactory/assets/{relative}"]
+        self.assertEqual(wheel_skill, sdist_skill)
+        self.assertIn(b"Copyright (c) 2026 Matt Pocock", wheel_skill)
+        self.assertIn(b"Permission is hereby granted, free of charge", wheel_skill)
+        self.assertIn(b'THE SOFTWARE IS PROVIDED "AS IS"', wheel_skill)
+
     def test_wheel_record_hashes_match_members(self):
         members = wheel_bytes()
         rows = members[f"{DIST_INFO}/RECORD"].decode("utf-8").splitlines()
@@ -705,6 +716,9 @@ class WorldTestCase(unittest.TestCase):
         self.assertEqual(manifest["version"], 1)
         self.assertEqual(manifest["source_revision"], f"specfactory-{VERSION}")
         self.assertEqual(set(manifest["files"]), set(MANAGED))
+        skill = ".github/skills/requirements-discovery/SKILL.md"
+        self.assertEqual(manifest["files"][skill], readiness.fingerprint((world.project / skill).read_bytes()))
+        self.assertIn(b"Copyright (c) 2026 Matt Pocock", (world.project / skill).read_bytes())
         self.assertIn(EXCLUDE_LINE, world.exclude_text().splitlines())
         self.assertFalse(any("__pycache__" in path or path.endswith(".pyc") for path in world.installed_paths()))
         self.assertFalse((world.project / "scripts" / "install_factory.py").exists())
@@ -726,6 +740,57 @@ class B1CleanWheelInstallTests(WorldTestCase):
         self.assertNoCheckoutPaths(result.stdout, result.stderr)
         self.assertEqual(world.setup_calls(), [])
         self.assertNotIn(PREFERENCES, world.installed_paths())
+
+    def test_b1_wheel_installs_discovery_into_a_fresh_workspace(self):
+        world = World()
+        workspace = world.root / "workspace"
+        workspace.mkdir()
+        for relative in (*readiness.SPECKIT_FILES, ".specify/fake-integration"):
+            path = workspace / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fake\n", encoding="utf-8")
+        children = [workspace / "clients/web", workspace / "services/api"]
+        for child in children:
+            child.mkdir(parents=True)
+            result = run(["git", "init", "-q", str(child)], environment=world.environment())
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            (child / "owner-work.txt").write_text("preserve this work\n", encoding="utf-8")
+        before = {child: snapshot(child) for child in children}
+
+        probe = run([ARTIFACTS.python, "-I", "-c", PROBE], cwd=workspace, environment=world.environment())
+        self.assertEqual(probe.returncode, 0, probe.stdout + probe.stderr)
+        facts = json.loads(probe.stdout)
+        for key in ("package_file", "bundle_file", "cli_file", "asset_root", "engine_source_root"):
+            self.assertTrue(is_inside(facts[key], ARTIFACTS.venv), facts[key])
+            self.assertFalse(is_inside(facts[key], REPOSITORY_ROOT), facts[key])
+        self.assertFalse(any(is_inside(path, REPOSITORY_ROOT) for path in facts["path"] if path))
+
+        result = run(
+            [ARTIFACTS.cli, "init", "--workspace", "--target", workspace, "--non-interactive", "--yes"],
+            cwd=workspace, environment=world.environment(),
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Software Factory is installed.", result.stdout)
+        self.assertIn("Verdict: ready with limitations", result.stdout)
+        self.assertNoCheckoutPaths(result.stdout, result.stderr)
+        self.assertEqual({child: snapshot(child) for child in children}, before)
+        self.assertFalse((workspace / ".git").exists())
+        self.assertFalse((workspace / PREFERENCES).exists())
+        self.assertEqual(world.setup_calls(), [])
+
+        skill = ".github/skills/requirements-discovery/SKILL.md"
+        installed = (workspace / skill).read_bytes()
+        self.assertEqual(installed, wheel_bytes()[f"specfactory/assets/{skill}"])
+        self.assertIn(b"Copyright (c) 2026 Matt Pocock", installed)
+        self.assertIn(b"Permission is hereby granted, free of charge", installed)
+        self.assertIn(b"The above copyright notice and this permission notice", installed)
+        self.assertIn(b'THE SOFTWARE IS PROVIDED "AS IS"', installed)
+        manifest = json.loads((workspace / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(manifest["source_revision"], f"specfactory-{VERSION}")
+        self.assertEqual(manifest["files"][skill], readiness.fingerprint(installed))
+        self.assertEqual(set(manifest["files"]), set(MANAGED) | {readiness.WORKSPACE_MANIFEST_PATH})
+        inventory = json.loads((workspace / readiness.WORKSPACE_MANIFEST_PATH).read_text(encoding="utf-8"))
+        self.assertEqual(inventory["repositories"], ["clients/web", "services/api"])
 
     def test_b1_default_target_is_the_current_directory_and_a_non_root_is_refused(self):
         world = World()
@@ -1059,6 +1124,7 @@ class B6ConflictAndModelTests(WorldTestCase):
                 conflicts = {
                     ".github/agents/engineer.agent.md": b"my own engineer\n",
                     ".github/skills/factory-handoff/SKILL.md": b"my own skill\n",
+                    ".github/skills/requirements-discovery/SKILL.md": b"my own discovery skill\n",
                 }
                 for relative, data in conflicts.items():
                     path = world.project / relative

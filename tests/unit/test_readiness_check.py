@@ -113,6 +113,10 @@ class ReadinessCheckTests(unittest.TestCase):
             "---\nname: factory-handoff\ndescription: Handoffs.\n---\nBody\n",
         )
         self.write(
+            ".github/skills/requirements-discovery/SKILL.md",
+            "---\nname: requirements-discovery\ndescription: Discovery.\n---\nBody\n",
+        )
+        self.write(
             ".github/hooks/factory-policy.json",
             json.dumps(
                 {
@@ -309,6 +313,17 @@ class ReadinessCheckTests(unittest.TestCase):
         result = self.results()["specialist-profiles"]
         self.assertEqual(result.status, readiness.FAIL)
         self.assertIn("factory-handoff", result.finding)
+
+    def test_discovery_skill_missing_or_invalid_fails(self):
+        skill = ".github/skills/requirements-discovery/SKILL.md"
+        (self.root / skill).unlink()
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(skill, result.finding)
+        self.write(skill, "---\nname: requirements-discovery\n---\nBody\n")
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn("'description'", result.finding)
 
     # specify
     def test_missing_specify_fails(self):
@@ -781,7 +796,7 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 9)
+        self.assertEqual(len(readiness.MANAGED_FILES), 10)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()

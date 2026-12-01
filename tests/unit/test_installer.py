@@ -30,6 +30,7 @@ EXPECTED_MANAGED = (
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -219,6 +220,10 @@ class WorkspaceInstallTests(InstallerTestCase):
         self.assertFalse((workspace / ".git").exists())
         self.assertTrue((workspace / readiness.WORKSPACE_MANIFEST_PATH).is_file())
         self.assertFalse((workspace / PREFERENCES).exists())
+        skill = ".github/skills/requirements-discovery/SKILL.md"
+        self.assertEqual((workspace / skill).read_bytes(), self.source_bytes(skill))
+        manifest = json.loads((workspace / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(manifest["files"][skill], readiness.fingerprint(self.source_bytes(skill)))
         self.assertEqual({path: self.tree_hash(path) for path in children}, before)
         self.assertEqual(self.readiness.calls, [str(workspace)])
         self.assertIn("Gitless workspace root", output)
@@ -234,10 +239,11 @@ class WorkspaceInstallTests(InstallerTestCase):
         self.assertEqual(self.tree_hash(workspace), before)
         self.assertEqual(self.readiness.calls, [])
         self.assertIn("DRY RUN: nothing was changed.", output)
+        self.assertIn(".github/skills/requirements-discovery/SKILL.md", output)
 
     def test_workspace_collision_writes_nothing(self):
         workspace = self.make_workspace()
-        conflict = workspace / EXPECTED_MANAGED[0]
+        conflict = workspace / ".github/skills/requirements-discovery/SKILL.md"
         conflict.parent.mkdir(parents=True, exist_ok=True)
         conflict.write_text("owner content\n", encoding="utf-8")
         before = self.tree_hash(workspace)
@@ -618,13 +624,13 @@ class InstallResultTests(InstallerTestCase):
 
     def test_deleted_managed_file_is_recreated_alone(self):
         self.install()
-        victim = self.target / EXPECTED_MANAGED[6]
+        victim = self.target / "scripts/specialist_models.py"
         victim.unlink()
         other = self.target / EXPECTED_MANAGED[0]
         before = other.read_bytes()
         code, output = self.run_install(self.target)
         self.assertEqual(code, 0, output)
-        self.assertEqual(victim.read_bytes(), self.source_bytes(EXPECTED_MANAGED[6]))
+        self.assertEqual(victim.read_bytes(), self.source_bytes("scripts/specialist_models.py"))
         self.assertEqual(other.read_bytes(), before)
         self.assertIn("Installed 1 file(s).", output)
 
@@ -1111,7 +1117,7 @@ class LinkConflictTests(JunctionMixin, AmendmentTestCase):
         outside.mkdir()
         self.make_junction(self.target / "scripts", outside)
         self.assert_blocked(
-            [f"[conflict]  {EXPECTED_MANAGED[6]}: blocked path (junction)"], untouched=[outside]
+            ["[conflict]  scripts/specialist_models.py: blocked path (junction)"], untouched=[outside]
         )
         self.assertEqual(os.listdir(outside), [])
         self.assertFalse((self.target / ".github").exists())
@@ -1119,28 +1125,28 @@ class LinkConflictTests(JunctionMixin, AmendmentTestCase):
     def test_file_symlink_at_a_managed_path_is_refused(self):
         outside = self.base / "outside.py"
         outside.write_bytes(b"# not the factory's file\n")
-        self.make_symlink(self.target / EXPECTED_MANAGED[6], outside)
+        self.make_symlink(self.target / "scripts/specialist_models.py", outside)
         self.write_target(".github/agents/custom.agent.md", b"custom\n")
         self.assert_blocked(
-            [f"[conflict]  {EXPECTED_MANAGED[6]}: not a regular file (symlink)"], untouched=[]
+            ["[conflict]  scripts/specialist_models.py: not a regular file (symlink)"], untouched=[]
         )
         self.assertEqual(outside.read_bytes(), b"# not the factory's file\n")
-        self.assertTrue((self.target / EXPECTED_MANAGED[6]).is_symlink())
+        self.assertTrue((self.target / "scripts/specialist_models.py").is_symlink())
         self.assertEqual((self.target / ".github/agents/custom.agent.md").read_bytes(), b"custom\n")
 
     def test_dangling_symlink_at_a_managed_path_is_refused_and_not_written_through(self):
         missing = self.base / "does-not-exist.py"
-        self.make_symlink(self.target / EXPECTED_MANAGED[6], missing)
-        self.assert_blocked([f"[conflict]  {EXPECTED_MANAGED[6]}: not a regular file (symlink)"])
+        self.make_symlink(self.target / "scripts/specialist_models.py", missing)
+        self.assert_blocked(["[conflict]  scripts/specialist_models.py: not a regular file (symlink)"])
         self.assertFalse(os.path.lexists(missing))
-        self.assertTrue((self.target / EXPECTED_MANAGED[6]).is_symlink())
+        self.assertTrue((self.target / "scripts/specialist_models.py").is_symlink())
 
     def test_symlinked_ancestor_directory_is_a_blocked_path(self):
         outside = self.base / "outside-scripts"
         outside.mkdir()
         self.make_symlink(self.target / "scripts", outside, directory=True)
         self.assert_blocked(
-            [f"[conflict]  {EXPECTED_MANAGED[6]}: blocked path (symlink)"], untouched=[outside]
+            ["[conflict]  scripts/specialist_models.py: blocked path (symlink)"], untouched=[outside]
         )
         self.assertEqual(os.listdir(outside), [])
 
@@ -1294,7 +1300,7 @@ class RepeatInstallTests(AmendmentTestCase):
 
     def test_deleted_managed_file_is_recreated_alone_leaving_other_bytes_and_mtimes(self):
         self.assertEqual(self.run_install(self.target)[0], 0)
-        for victim in (EXPECTED_MANAGED[6], MANIFEST):
+        for victim in ("scripts/specialist_models.py", MANIFEST):
             with self.subTest(victim=victim):
                 (self.target / victim).unlink()
                 others = self.installed_files()

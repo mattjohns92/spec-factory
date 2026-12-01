@@ -83,7 +83,7 @@ class BundledAssetTests(unittest.TestCase):
             if first.startswith("."):
                 self.assertEqual(first, ".github")
 
-    def test_only_the_five_profiles_and_the_handoff_skill_are_under_github(self):
+    def test_only_the_five_profiles_and_two_skills_are_under_github(self):
         github = sorted(name for name in bundle.BUNDLED_ASSETS if name.startswith(".github/"))
         self.assertEqual(
             github,
@@ -94,6 +94,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
                 ".github/skills/factory-handoff/SKILL.md",
+                ".github/skills/requirements-discovery/SKILL.md",
             ],
         )
 
@@ -204,28 +205,37 @@ class DistributionMetadataTests(unittest.TestCase):
     def test_release_readme_uses_the_versioned_github_wheel(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         version = load_pyproject()["project"]["version"]
-        notice = re.search(
-            r"This development checkout describes an unreleased simplification\. "
-            r"The release commands below still install the published v(\d+\.\d+\.\d+), "
-            r"whose workflow controls differ; they do not install these development changes\.",
-            readme,
-        )
-        if notice:
-            published_version = notice.group(1)
-            self.assertNotEqual(published_version, version)
-            self.assertNotIn(
-                f"github.com/mattjohns92/spec-factory/releases/download/v{version}/",
+        install = readme.split("### Install\n", 1)[1].split("### Multi-Repository", 1)[0]
+        workspace = readme.split("### Multi-Repository VS Code Workspaces\n", 1)[1].split(
+            "### Upgrading an Existing Installation", 1
+        )[0]
+        self.assertIn(f"Once v{version} is published", install)
+        self.assertIn(f"Until v{version} is published, v0.1.8 remains", install)
+        self.assertIn(f"Once v{version} is published", workspace)
+        self.assertIn("Until then, use the published v0.1.8 wheel instead", workspace)
+        self.assertIn("it does not include Requirements Discovery", install)
+        for section in (install, workspace):
+            for wheel_version in (version, "0.1.8"):
+                wheel = (
+                    f'https://github.com/mattjohns92/spec-factory/releases/download/v{wheel_version}/'
+                    f'specfactory-{wheel_version}-py3-none-any.whl'
+                )
+                commands = [line for line in section.splitlines() if wheel in line]
+                self.assertEqual(len(commands), 2)
+                self.assertTrue(all('uvx --from "' in line for line in commands))
+                self.assertTrue(any("specfactory init" in line and "--dry-run" in line for line in commands))
+                self.assertTrue(any("specfactory init" in line and "--dry-run" not in line for line in commands))
+                notice = "Once v" if wheel_version == version else "Until "
+                self.assertLess(section.index(notice), section.index(wheel))
+                if section == workspace:
+                    self.assertTrue(all("--workspace" in line and "--target" in line for line in commands))
+        self.assertEqual(
+            set(re.findall(
+                r"releases/download/v(\d+\.\d+\.\d+)/specfactory-(\d+\.\d+\.\d+)-py3-none-any\.whl",
                 readme,
-            )
-        else:
-            published_version = version
-        self.assertIn("uvx --from", readme)
-        self.assertIn(
-            f"github.com/mattjohns92/spec-factory/releases/download/v{published_version}/"
-            f"specfactory-{published_version}-py3-none-any.whl",
-            readme,
+            )),
+            {(version, version), ("0.1.8", "0.1.8")},
         )
-        self.assertIn("specfactory init --dry-run", readme)
 
     def test_approved_license_is_packaged_but_internal_release_checklist_is_not(self):
         targets = load_pyproject()["tool"]["hatch"]["build"]["targets"]

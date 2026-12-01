@@ -14,25 +14,34 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Open a terminal at the root of your existing Spec Kit project, then run the `v0.1.8` wheel directly from GitHub Releases:
+Once v0.2.2 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init
 ```
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed files only when they are absent, never overwrites existing files, writes an install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
 
-To preview without setup commands, prompts, or project writes:
+Until v0.2.2 is published, v0.1.8 remains the currently published release. Use these commands for v0.1.8 instead; it does not include Requirements Discovery:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init
 ```
 
-This command downloads the published wheel from GitHub Releases; it does not use PyPI.
+The dry run previews without setup commands, prompts, or project writes. These commands download wheels from GitHub Releases; they do not use PyPI.
 
 ### Multi-Repository VS Code Workspaces
 
-Workspace installation is supported by the `v0.1.8` wheel. From the directory that contains your workspace, preview first, then install:
+Once v0.2.2 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+
+```powershell
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+```
+
+Until then, use the published v0.1.8 wheel instead:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
@@ -56,6 +65,8 @@ uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project"
 ```
 
+These v0.1.8 migration examples do not install Requirements Discovery. Once v0.2.2 is published, substitute its wheel URL from the installation section to include it.
+
 1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
 2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
 3. Preview and run fresh `init` in the new location. Do not copy the old install manifest, workspace inventory, or the managed files wholesale; a project copy that already contains managed files may be refused. Leave the installer-generated manifest and inventory in place.
@@ -73,6 +84,8 @@ The installer does not sign in to Copilot or select model IDs for you. Readiness
 ### Workflow and permissions
 
 Factory Lead coordinates the existing Spec Kit specification, plan, tasks, and implementation workflow. Approve the specification and plan before implementation, and give final acceptance after the reported QA and review. Routine project-local work uses native Copilot tools and permissions, without controller records, prompt-hook evidence, or command classification.
+
+Starting with v0.2.2, for ambiguous or substantial requests, Factory Lead can load the installed `requirements-discovery` skill for a short interview and confirm scope before drafting the specification. You can also invoke `requirements-discovery` explicitly in Copilot Chat. Scope confirmation is separate from specification and plan approval; declined optional ideas remain excluded. Clear small changes need not go through an extensive interview. These are agent instructions, not guaranteed enforcement.
 
 The owner must explicitly approve destructive, sensitive, out-of-workspace, external, and other high-risk actions. Native permissions and agent instructions are not a sandbox; their enforcement depends on the runtime. Missing telemetry is unknown, not evidence that an action succeeded or a reason by itself to block routine work.
 

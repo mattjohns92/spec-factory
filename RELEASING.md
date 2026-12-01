@@ -34,6 +34,14 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.2 Release Notes
+
+- Adds a reusable Requirements Discovery skill and Factory Lead handoff guidance for proportionate interviews, owner-confirmed scope, and preservation of declined optional ideas.
+- Keeps specification and plan approval separate from scope confirmation. Agent instructions are not guaranteed enforcement.
+- Includes the skill and its upstream attribution in fresh installations. Existing installations are not automatically changed; retain the [side-by-side migration and recovery guidance](README.md#upgrading-an-existing-installation).
+
+Before publishing v0.2.2, complete QA and review and obtain separate owner approval. The local v0.2.0 and v0.2.1 candidate artifacts remain unpublished and must not be overwritten.
+
 ## v0.1.8 Release Notes
 
 - Simplifies Factory Lead and specialist handoffs around the existing Spec Kit workflow and native Copilot tools and permissions. Specification and plan approval, final acceptance, and explicit approval for high-risk actions remain required.

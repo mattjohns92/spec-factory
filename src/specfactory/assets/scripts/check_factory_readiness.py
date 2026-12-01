@@ -46,6 +46,7 @@ MANAGED_FILES = (
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -446,7 +447,7 @@ def check_speckit(root, runner, specify_executable, require_pointer=True):
 
 
 def check_profiles(root):
-    expected = "five valid specialist profiles and the factory-handoff skill"
+    expected = "five valid specialist profiles and the factory-handoff and requirements-discovery skills"
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         try:
@@ -472,31 +473,31 @@ def _validator_broken(expected, error):
 
 def _profile_result(root, validator, expected):
     findings = list(validator.validate_profiles(root))
-    skill = ".github/skills/factory-handoff/SKILL.md"
-    skill_path = root / skill
-    if not _is_file(skill_path):
-        findings.append(f"{skill}: missing")
-    else:
-        sink = []
-        try:
-            metadata = validator._frontmatter(
-                skill_path.read_text(encoding="utf-8"), skill, sink
-            )
-        except (OSError, UnicodeError):
-            metadata = None
-            sink.append(f"{skill}: unable to read")
-        findings.extend(sink)
-        if metadata is not None:
-            for field in ("name", "description"):
-                value = metadata.get(field)
-                if not isinstance(value, str) or not value.strip():
-                    findings.append(f"{skill}: '{field}' must be a non-empty string")
+    for skill in (".github/skills/factory-handoff/SKILL.md", ".github/skills/requirements-discovery/SKILL.md"):
+        skill_path = root / skill
+        if not _is_file(skill_path):
+            findings.append(f"{skill}: missing")
+        else:
+            sink = []
+            try:
+                metadata = validator._frontmatter(
+                    skill_path.read_text(encoding="utf-8"), skill, sink
+                )
+            except (OSError, UnicodeError):
+                metadata = None
+                sink.append(f"{skill}: unable to read")
+            findings.extend(sink)
+            if metadata is not None:
+                for field in ("name", "description"):
+                    value = metadata.get(field)
+                    if not isinstance(value, str) or not value.strip():
+                        findings.append(f"{skill}: '{field}' must be a non-empty string")
     if findings:
         return CheckResult(
             "specialist-profiles", FAIL, "; ".join(findings), expected,
             "fix the listed profile or skill files",
         )
-    return CheckResult("specialist-profiles", PASS, "five specialist profiles and skill are valid")
+    return CheckResult("specialist-profiles", PASS, "five specialist profiles and both skills are valid")
 
 
 def _managed_file_problem(root, relative, recorded):

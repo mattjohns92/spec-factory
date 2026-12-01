@@ -14,6 +14,7 @@ BUNDLED_ASSETS = (
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
     "scripts/install_factory.py",
     "scripts/upgrade_factory.py",
     "scripts/check_factory_readiness.py",
