@@ -37,7 +37,7 @@ import specialist_models  # noqa: E402  (the checkout's helper: source of truth 
 with open(PROJECT_ROOT / "pyproject.toml", "rb") as _handle:
     VERSION = tomllib.load(_handle)["project"]["version"]
 
-CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py")
+CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py")
 ASSET_FILES = (
     "BUNDLE_VERSION",
     ".github/agents/architect.agent.md",
@@ -729,6 +729,69 @@ class WorldTestCase(unittest.TestCase):
 
 
 class B1CleanWheelInstallTests(WorldTestCase):
+    def test_refresh_wheel_preserves_quoted_model_and_reports_retained_history(self):
+        world = World()
+        installed = world.guided(["init", "--non-interactive", "--yes"], [])
+        self.assertEqual(installed["code"], 0, installed["stdout"])
+        relative = ".github/agents/engineer.agent.md"
+        path = world.project / relative
+        older = b'---\nname: engineer\n"model": my-model\n---\nold\n'
+        path.write_bytes(older)
+        historical = "scripts/formerly-managed.py"
+        (world.project / historical).write_bytes(b"historical\n")
+        manifest_path = world.project / MANIFEST
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+        document["files"][relative] = readiness.fingerprint(older)
+        document["files"][historical] = readiness.fingerprint(b"historical\n")
+        manifest_path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+        outcome = world.guided(["refresh"], ["y"])
+        self.assertEqual(outcome["code"], 0, outcome["stdout"])
+        self.assertEqual(len(outcome["prompts"]), 1)
+        self.assertIn(b"model: my-model", path.read_bytes())
+        self.assertIn("model: my-model", outcome["stdout"])
+        probe = (
+            "import json, pathlib, runpy, subprocess; "
+            "m=runpy.run_path('scripts/check_factory_readiness.py'); "
+            "runner=lambda args,cwd,timeout: subprocess.CompletedProcess(args,0,'',''); "
+            "r=m['check_install_manifest'](pathlib.Path('.').resolve(),runner); "
+            "print(json.dumps([r.status,r.finding]))"
+        )
+        checked = run([ARTIFACTS.python, "-I", "-B", "-c", probe],
+                      cwd=world.project, environment=world.environment())
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        status, finding = last_json_line(checked.stdout)
+        self.assertEqual(status, readiness.NOT_VERIFIED)
+        self.assertIn("retained", finding.lower())
+        path.write_bytes(b"customized\n")
+        checked = run([ARTIFACTS.python, "-I", "-B", "-c", probe],
+                      cwd=world.project, environment=world.environment())
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        status, finding = last_json_line(checked.stdout)
+        self.assertEqual(status, readiness.FAIL)
+        self.assertIn(relative, finding)
+
+    def test_refresh_uses_installed_wheel_and_preserves_preview(self):
+        world = World()
+        installed = world.guided(["init", "--non-interactive", "--yes"], [])
+        self.assertEqual(installed["code"], 0, installed["stdout"])
+        relative = MANAGED[0]
+        path = world.project / relative
+        older = b"older managed content\n"
+        path.write_bytes(older)
+        manifest_path = world.project / MANIFEST
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+        document["files"][relative] = readiness.fingerprint(older)
+        manifest_path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+        before = world.snapshot()
+        declined = world.guided(["refresh"], ["n"])
+        self.assertNotEqual(declined["code"], 0)
+        self.assertEqual(world.snapshot(), before)
+        outcome = world.guided(["refresh"], ["y"])
+        self.assertEqual(outcome["code"], 0, outcome["stdout"])
+        self.assertEqual(len(outcome["prompts"]), 1)
+        self.assertEqual(path.read_bytes(), wheel_bytes()[f"specfactory/assets/{relative}"])
+        self.assertIn("Backup:", outcome["stdout"])
+
     def test_b1_console_script_installs_into_a_disposable_project_from_the_wheel(self):
         world = World()
         before = world.installed_paths()

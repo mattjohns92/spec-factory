@@ -517,6 +517,24 @@ def _managed_file_problem(root, relative, recorded):
     return None
 
 
+def _valid_manifest_path(path):
+    return (
+        isinstance(path, str) and bool(path)
+        and "\\" not in path and ":" not in path and "\0" not in path
+        and all(part not in ("", ".", "..") and part.casefold() != ".git"
+                and not part.endswith((" ", ".")) for part in path.split("/"))
+    )
+
+
+def _unique_manifest_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate manifest key: {key}")
+        result[key] = value
+    return result
+
+
 def check_install_manifest(root, runner):
     workspace_mode = os.path.lexists(root / WORKSPACE_MANIFEST_PATH)
     expected_files = set(MANAGED_FILES)
@@ -528,20 +546,26 @@ def check_install_manifest(root, runner):
     else:
         expected += ", and a locally ignored preferences file"
     try:
-        manifest = json.loads((root / MANIFEST_PATH).read_text(encoding="utf-8"))
+        manifest = json.loads((root / MANIFEST_PATH).read_text(encoding="utf-8"),
+                              object_pairs_hook=_unique_manifest_pairs)
     except (OSError, UnicodeError, ValueError):
         manifest = None
     files = manifest.get("files") if isinstance(manifest, dict) else None
     version = manifest.get("version") if isinstance(manifest, dict) else None
+    revision = manifest.get("source_revision") if isinstance(manifest, dict) else None
     if (
         type(version) is not int
         or version != 1
         or not isinstance(files, dict)
-        or set(files) != expected_files
+        or not isinstance(revision, str)
+        or not revision.strip()
+        or not expected_files.issubset(files)
         or any(
-            not isinstance(value, str) or not _FINGERPRINT_PATTERN.fullmatch(value)
-            for value in files.values()
+            not _valid_manifest_path(path)
+            or not isinstance(value, str) or not _FINGERPRINT_PATTERN.fullmatch(value)
+            for path, value in files.items()
         )
+        or len({path.casefold() for path in files}) != len(files)
     ):
         return CheckResult(
             "install-manifest", FAIL, f"{MANIFEST_PATH}: not a valid install manifest", expected,
@@ -550,7 +574,7 @@ def check_install_manifest(root, runner):
 
     problems = [
         problem
-        for problem in (_managed_file_problem(root, relative, files[relative]) for relative in expected_files)
+        for problem in (_managed_file_problem(root, relative, files[relative]) for relative in sorted(files))
         if problem
     ]
     ignore_problem = None
@@ -577,6 +601,16 @@ def check_install_manifest(root, runner):
             "install-manifest", FAIL, "; ".join(problems + ([ignore_problem] if ignore_problem else [])),
             expected, "; ".join(steps),
         )
+    retained = len(set(files) - expected_files)
+    if revision == "mixed":
+        finding = f"installed fingerprints match, including {retained} retained record(s); source revisions are mixed"
+        next_step = "inspect the mixed installation and retained records before assuming all files are current"
+        if ignore_problem:
+            finding += f"; {ignore_problem}"
+            next_step += "; re-run the installer to add the local exclude"
+        return CheckResult(
+            "install-manifest", NOT_VERIFIED, finding, expected, next_step,
+        )
     if ignore_problem:
         return CheckResult(
             "install-manifest", NOT_VERIFIED, ignore_problem, expected,
@@ -588,7 +622,7 @@ def check_install_manifest(root, runner):
             f"{len(MANAGED_FILES)} managed files and workspace repository index match the install manifest"
             if workspace_mode else
             f"{len(MANAGED_FILES)} managed files match the install manifest; {PREFERENCES_PATH} is ignored"
-        ),
+        ) + (f"; {retained} retained record(s) match" if retained else ""),
     )
 
 

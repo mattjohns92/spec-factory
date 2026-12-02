@@ -14,7 +14,7 @@ from specfactory import bundle  # noqa: E402
 
 PACKAGE = PROJECT_ROOT / "src" / "specfactory"
 ASSETS = PACKAGE / "assets"
-CODE_FILES = ("__init__.py", "__main__.py", "bundle.py", "cli.py")
+CODE_FILES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py")
 # Source files that the bundled copies must match (the accepted, tested originals).
 SOURCE_FOR_ASSET = {
     name: REPOSITORY_ROOT / name for name in bundle.BUNDLED_ASSETS if name != "BUNDLE_VERSION"
@@ -207,12 +207,15 @@ class DistributionMetadataTests(unittest.TestCase):
         version = load_pyproject()["project"]["version"]
         install = readme.split("### Install\n", 1)[1].split("### Multi-Repository", 1)[0]
         workspace = readme.split("### Multi-Repository VS Code Workspaces\n", 1)[1].split(
+            "### Refreshing an Existing Installation", 1
+        )[0]
+        refresh = readme.split("### Refreshing an Existing Installation\n", 1)[1].split(
             "### Upgrading an Existing Installation", 1
         )[0]
         self.assertIn(f"Once v{version} is published", install)
-        self.assertIn(f"Until v{version} is published, v0.1.8 remains", install)
+        self.assertIn("If using the previously published v0.1.8 wheel", install)
         self.assertIn(f"Once v{version} is published", workspace)
-        self.assertIn("Until then, use the published v0.1.8 wheel instead", workspace)
+        self.assertIn("For the previously published v0.1.8 wheel", workspace)
         self.assertIn("it does not include Requirements Discovery", install)
         for section in (install, workspace):
             for wheel_version in (version, "0.1.8"):
@@ -225,10 +228,18 @@ class DistributionMetadataTests(unittest.TestCase):
                 self.assertTrue(all('uvx --from "' in line for line in commands))
                 self.assertTrue(any("specfactory init" in line and "--dry-run" in line for line in commands))
                 self.assertTrue(any("specfactory init" in line and "--dry-run" not in line for line in commands))
-                notice = "Once v" if wheel_version == version else "Until "
+                notice = "Once v" if wheel_version == version else "previously published v0.1.8"
                 self.assertLess(section.index(notice), section.index(wheel))
                 if section == workspace:
                     self.assertTrue(all("--workspace" in line and "--target" in line for line in commands))
+        candidate_wheel = (
+            f'https://github.com/mattjohns92/spec-factory/releases/download/v{version}/'
+            f'specfactory-{version}-py3-none-any.whl'
+        )
+        self.assertIn(f"Once v{version} is published", refresh)
+        self.assertLess(refresh.index(f"Once v{version} is published"), refresh.index(candidate_wheel))
+        self.assertIn(f'uvx --from "{candidate_wheel}" specfactory refresh --workspace', refresh)
+        self.assertIn("For a Git repository, omit `--workspace`", refresh)
         self.assertEqual(
             set(re.findall(
                 r"releases/download/v(\d+\.\d+\.\d+)/specfactory-(\d+\.\d+\.\d+)-py3-none-any\.whl",

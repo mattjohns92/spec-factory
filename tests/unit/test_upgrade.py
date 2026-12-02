@@ -1220,7 +1220,7 @@ class UpgradeCliTests(unittest.TestCase):
         return code
 
     def test_the_upgrade_command_is_offered_next_to_init(self):
-        self.assertEqual(list(cli._build_parser()._subparsers._group_actions[0].choices), ["init", "upgrade"])
+        self.assertEqual(list(cli._build_parser()._subparsers._group_actions[0].choices), ["init", "upgrade", "refresh"])
 
     def test_recovery_dry_run_runs_only_the_engine_preview_and_never_asks(self):
         engine = FakeEngine()

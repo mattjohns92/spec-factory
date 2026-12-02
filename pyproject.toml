@@ -12,7 +12,7 @@ build-backend = "hatchling.build"
 [project]
 # GitHub Release distribution; PyPI registration is not required.
 name = "specfactory"
-version = "0.2.2"
+version = "0.2.3"
 description = "Guided installer for the interactive Software Factory (Spec Kit and VS Code Copilot Chat)."
 requires-python = ">=3.11"
 dependencies = []
@@ -31,6 +31,7 @@ only-include = [
     "src/specfactory/__main__.py",
     "src/specfactory/bundle.py",
     "src/specfactory/cli.py",
+    "src/specfactory/refresh.py",
     "src/specfactory/assets/BUNDLE_VERSION",
     "src/specfactory/assets/.github/agents/factory-lead.agent.md",
     "src/specfactory/assets/.github/agents/architect.agent.md",
@@ -58,6 +59,7 @@ only-include = [
     "src/specfactory/__main__.py",
     "src/specfactory/bundle.py",
     "src/specfactory/cli.py",
+    "src/specfactory/refresh.py",
     "src/specfactory/assets/BUNDLE_VERSION",
     "src/specfactory/assets/.github/agents/factory-lead.agent.md",
     "src/specfactory/assets/.github/agents/architect.agent.md",

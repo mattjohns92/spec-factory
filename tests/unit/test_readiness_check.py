@@ -973,13 +973,65 @@ class InstalledModeTests(unittest.TestCase):
         files = self.manifest_files()
         missing = dict(files)
         missing.pop("scripts/specialist_models.py")
-        extra = dict(files, **{"scripts/extra.py": files["scripts/specialist_models.py"]})
-        for name, value in (("missing", missing), ("extra", extra), ("empty", {}), ("list", [])):
+        for name, value in (("missing", missing), ("empty", {}), ("list", [])):
             with self.subTest(case=name):
                 self.assert_manifest_invalid(
                     {"version": 1, "source_revision": "unknown", "files": value}
                 )
         self.assert_manifest_invalid({"version": 1, "source_revision": "unknown"})
+
+    def test_retained_records_are_validated_and_mixed_is_not_claimed_current(self):
+        historical = "scripts/formerly-managed.py"
+        path = self.write(historical, "older\n")
+        files = self.manifest_files()
+        files[historical] = readiness.fingerprint(path.read_bytes())
+        self.write_manifest({"version": 1, "source_revision": "older", "files": files})
+        result = readiness.check_install_manifest(self.root, self.runner)
+        self.assertEqual(result.status, readiness.PASS)
+        self.assertIn("retained", result.finding.lower())
+        self.write_manifest({"version": 1, "source_revision": "mixed", "files": files})
+        result = readiness.check_install_manifest(self.root, self.runner)
+        self.assertEqual(result.status, readiness.NOT_VERIFIED)
+        self.assertIn("mixed", result.finding.lower())
+        self.assertIn("retained", result.finding.lower())
+        self.runner.ignore_returncode = 1
+        result = readiness.check_install_manifest(self.root, self.runner)
+        self.assertEqual(result.status, readiness.NOT_VERIFIED)
+        self.assertIn(readiness.PREFERENCES_PATH, result.finding)
+        self.assertIn("re-run the installer", result.next_step)
+        self.runner.ignore_returncode = 0
+        path.write_text("customized\n", encoding="utf-8")
+        result = readiness.check_install_manifest(self.root, self.runner)
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(historical, result.finding)
+        path.unlink()
+        result = readiness.check_install_manifest(self.root, self.runner)
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(historical, result.finding)
+
+    def test_unsafe_or_malformed_retained_records_are_rejected_without_reads(self):
+        original = self.manifest_files()
+        good = next(iter(original.values()))
+        for path, digest in (("../outside", good), ("/absolute", good), (".git/config", good),
+                             ("scripts\\outside", good), ("scripts/extra.py", "bad"),
+                             ("SCRIPTS/SPECIALIST_MODELS.PY", good)):
+            with self.subTest(path=path):
+                files = dict(original)
+                files[path] = digest
+                self.write_manifest({"version": 1, "source_revision": "mixed", "files": files})
+                with mock.patch.object(readiness, "_managed_file_problem",
+                                       side_effect=AssertionError("invalid paths must not be read")):
+                    result = readiness.check_install_manifest(self.root, self.runner)
+                self.assertEqual(result.status, readiness.FAIL)
+                self.assertIn("not a valid install manifest", result.finding)
+
+    def test_duplicate_keys_and_invalid_revision_are_rejected(self):
+        files = self.manifest_files()
+        for revision in (None, "", "  ", 42):
+            with self.subTest(revision=revision):
+                self.assert_manifest_invalid({"version": 1, "source_revision": revision, "files": files})
+        duplicate = '{"version": 1, "version": 1, "source_revision": "mixed", "files": {}}'
+        self.assert_manifest_invalid(duplicate)
 
     def test_invalid_manifest_hash_format_fails(self):
         files = self.manifest_files()

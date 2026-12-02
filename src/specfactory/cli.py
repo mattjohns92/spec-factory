@@ -491,6 +491,13 @@ def _build_parser():
         help="legacy option; does not enable automatic upgrades",
     )
     upgrade.add_argument("--recover", action="store_true", help="restore the backup of an interrupted upgrade")
+    refresh = commands.add_parser(
+        "refresh", help="review and refresh managed files from the installed package",
+        description="Preview managed-file updates and confirm selected changes once.",
+    )
+    refresh.add_argument("--target", help="installation root (default: current directory)")
+    refresh.add_argument("--workspace", action="store_true", help="refresh a Gitless workspace root")
+    refresh.add_argument("--dry-run", action="store_true", help="read-only preview without prompts")
     return parser
 
 
@@ -512,10 +519,10 @@ def main(
         arguments = parser.parse_args(argv)
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else EXIT_REFUSED
-    if arguments.yes and not arguments.non_interactive:
+    if getattr(arguments, "yes", False) and not arguments.non_interactive:
         print("error: --yes is accepted only together with --non-interactive.", file=sys.stderr)
         return EXIT_REFUSED
-    if arguments.yes and arguments.dry_run:
+    if getattr(arguments, "yes", False) and arguments.dry_run:
         print("error: --yes cannot be combined with --dry-run.", file=sys.stderr)
         return EXIT_REFUSED
 
@@ -531,6 +538,19 @@ def main(
     if problem:
         emit(problem)
         return EXIT_REFUSED
+
+    if arguments.command == "refresh":
+        if interactive is None:
+            stream = stdin or sys.stdin
+            interactive = bool(getattr(stream, "isatty", lambda: False)())
+        readiness = bundle.load_script("check_factory_readiness")
+        onboarding = _Onboarding(
+            target, stdout=stdout, input_fn=input_fn or input, interactive=interactive,
+            environment=environment, which=which or readiness.make_path_lookup(environment, absolute_only=True),
+            query=query_runner or _default_query, setup=setup_runner or _default_setup,
+            script=script_runner or _default_script, workspace=arguments.workspace,
+        )
+        return _refresh(arguments, target, onboarding)
 
     if arguments.command == "upgrade":
         if interactive is None:
@@ -610,6 +630,87 @@ def main(
     if not onboarding.approve("Install the Software Factory files into this project now?"):
         return onboarding.stop(EXIT_REFUSED, "Declined. Software Factory was not installed.")
     return onboarding.install()
+
+
+def _refresh(arguments, target, onboarding):
+    from . import refresh
+
+    emit = onboarding.emit
+    problem = _root_problem(onboarding, target, workspace=arguments.workspace)
+    if problem:
+        emit(f"Refused: {problem} No project changes were made.")
+        return EXIT_REFUSED
+    installer = bundle.load_script("install_factory")
+    if installer._is_factory_source_checkout(target):
+        emit("Refused: the target is a Software Factory source checkout. Nothing was changed.")
+        return EXIT_REFUSED
+    children = tuple(item["path"] for item in onboarding.workspace_repositories)
+    try:
+        preview = refresh.inspect_current(target, children)
+    except (OSError, ValueError) as error:
+        emit(f"Refused: could not inspect packaged assets: {error}")
+        return EXIT_REFUSED
+    emit(f"Refresh preview: {target}")
+    if preview.manifest_problem:
+        emit(f"Manifest {onboarding.readiness.MANIFEST_PATH}: {preview.manifest_problem}; "
+             "restore a valid installation manifest before refreshing.")
+    for entry in preview.entries:
+        emit(f"  [{entry.classification}] {entry.path}" + (f": {entry.reason}" if entry.reason else ""))
+        if entry.preference:
+            emit(f"    {entry.preference}")
+        if entry.diff:
+            emit(entry.diff.rstrip("\n"))
+    customized = [entry.path for entry in preview.entries if entry.classification == "customized"]
+    conflicts = [entry.path for entry in preview.entries
+                 if entry.classification in ("unknown", "blocked") or
+                 (entry.classification == "unchanged" and entry.reason)]
+    routine = [entry.path for entry in preview.entries if entry.classification in ("new", "outdated")]
+    if conflicts:
+        emit("Inspect each conflict and move or resolve it yourself before retrying; unknown files are never adopted.")
+    if arguments.dry_run or not onboarding.interactive:
+        emit("Preview only: nothing was changed.")
+        return EXIT_INCOMPLETE if conflicts or preview.manifest_problem or routine or customized else EXIT_OK
+    if preview.manifest_problem:
+        emit("Incomplete: metadata is unavailable or invalid; nothing was changed.")
+        return EXIT_INCOMPLETE
+    selected = set()
+    if customized:
+        try:
+            choice = str(onboarding.input_fn(
+                "Customized paths to replace (comma-separated exact paths, or blank to keep all): "
+            )).strip()
+        except (EOFError, KeyboardInterrupt):
+            emit("Cancelled. Nothing was changed.")
+            return EXIT_REFUSED
+        selected = {path.strip() for path in choice.split(",") if path.strip()}
+        if not selected.issubset(customized):
+            emit("Invalid selection. Nothing was changed.")
+            return EXIT_REFUSED
+    for path in customized:
+        emit(f"  [{'replace' if path in selected else 'keep'}] {path}")
+    planned = routine + [path for path in customized if path in selected]
+    if not planned:
+        emit("Incomplete: unresolved conflicts." if conflicts else "Managed files are up to date or kept.")
+        return EXIT_INCOMPLETE if conflicts else EXIT_OK
+    emit("Selected actions: " + ", ".join(planned))
+    try:
+        confirmed = str(onboarding.input_fn("Apply these refresh actions now? [y/N]: ")).strip().lower() in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        confirmed = False
+    if not confirmed:
+        emit("Declined or unavailable confirmation. Nothing was changed.")
+        return EXIT_REFUSED
+    previous_children = children
+    problem = _root_problem(onboarding, target, workspace=arguments.workspace)
+    children = tuple(item["path"] for item in onboarding.workspace_repositories)
+    if problem or children != previous_children:
+        emit(f"Refused: target or child repositories changed ({problem or 'workspace inventory changed'}).")
+        return EXIT_REFUSED
+    try:
+        return refresh.apply(target, preview, selected, children, emit=emit)
+    except (OSError, ValueError) as error:
+        emit(f"Incomplete: refresh could not continue: {error}")
+        return EXIT_INCOMPLETE
 
 
 def _root_problem(onboarding, target, *, workspace=False):

@@ -14,16 +14,16 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Once v0.2.2 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.2.3 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init
 ```
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed files only when they are absent, never overwrites existing files, writes an install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
 
-Until v0.2.2 is published, v0.1.8 remains the currently published release. Use these commands for v0.1.8 instead; it does not include Requirements Discovery:
+If using the previously published v0.1.8 wheel, use these commands instead; it does not include Requirements Discovery or managed-file refresh:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --dry-run
@@ -34,14 +34,14 @@ The dry run previews without setup commands, prompts, or project writes. These c
 
 ### Multi-Repository VS Code Workspaces
 
-Once v0.2.2 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+Once v0.2.3 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.2/specfactory-0.2.2-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
-Until then, use the published v0.1.8 wheel instead:
+For the previously published v0.1.8 wheel, use:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
@@ -56,6 +56,43 @@ Open the workspace root in VS Code so its `.github/agents` files are in the open
 
 VS Code's usual single-folder workspace is the simplest layout: open the physical parent directory directly. A saved multi-root `.code-workspace` is different. The installer still targets the physical parent directory, not the `.code-workspace` file; include that parent as a workspace folder or the parent's `.github/agents` directory is outside the open workspace. Opening only the individual service directories does not expose the shared parent agents. Some extensions and tools remain scoped to the first or active workspace folder, so a multi-root workspace does not guarantee that a Copilot session can navigate every service. Verify the picker and cross-service context in the actual session; file placement alone is not evidence of delegation.
 
+### Refreshing an Existing Installation
+
+Once v0.2.3 is published, run its wheel at the root of an existing Gitless workspace:
+
+```powershell
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory refresh --workspace
+```
+
+For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`
+is installed as a persistent command, run this at the existing installation's root instead:
+
+```powershell
+specfactory refresh
+specfactory refresh --workspace
+```
+
+Use `--workspace` only at a Gitless workspace root with at least two independent child Git
+repositories. `--target "C:\work\my-workspace"` selects another root, and `--dry-run` shows a
+read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1
+install manifest to review managed files. It does not initialize Spec Kit or modify personal
+model preferences. This command is not available in the previously published v0.1.8 wheel.
+
+The preview identifies unchanged, outdated, customized, new and blocked or unknown destinations.
+Customized files default to keep; enter multiple exact paths separated by commas to select them
+for replacement. Review the displayed differences and model-setting effects, then confirm the
+complete selection once. Without an interactive confirmation, nothing is changed. An occupied
+destination without trustworthy ownership evidence is not adopted or overwritten: inspect it and
+move or resolve it yourself before retrying. Files removed from the package are not deleted.
+
+Before each replacement, including the manifest, refresh makes and verifies a backup under the
+reported `.factory/refresh-backups/<id>/` directory. To restore, compare the backed-up and current
+versions, then copy the chosen backup to its original relative path. Reconcile the manifest record
+when restoring an older file; otherwise readiness and subsequent refreshes will report a mismatch.
+Keep the backup until you have checked both files and metadata. Failures and conflicts are reported
+as incomplete; completed files and available backups remain in place. Revalidation reduces but
+does not eliminate concurrent-change risks.
+
 ### Upgrading an Existing Installation
 
 **Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save can be overwritten, and deeply nested Windows backups can fail. v0.1.8 refuses automatic upgrades before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by side instead:
@@ -65,7 +102,7 @@ uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project"
 ```
 
-These v0.1.8 migration examples do not install Requirements Discovery. Once v0.2.2 is published, substitute its wheel URL from the installation section to include it.
+These v0.1.8 migration examples do not install Requirements Discovery. Once v0.2.3 is published, substitute its wheel URL from the installation section to include it.
 
 1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
 2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
@@ -128,5 +165,5 @@ MIT. See [LICENSE](LICENSE).
 ## Limitations
 
 - Spec Kit must already be initialized and its Copilot integration must be valid; the installer does not run `specify init` or use `--force`.
-- Managed-file upgrades, customization, and uninstall automation are not provided. Review the install manifest and `git status` before committing project changes.
+- Managed-file refresh requires trustworthy installation metadata and explicit confirmation; uninstallation is not automated. Review the install manifest and `git status` before committing project changes.
 - Each release must include the approved license and a wheel whose version matches the release URL.
