@@ -14,11 +14,11 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Once v0.2.3 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.2.4 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.4/specfactory-0.2.4-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.4/specfactory-0.2.4-py3-none-any.whl" specfactory init
 ```
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed files only when they are absent, never overwrites existing files, writes an install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
@@ -34,11 +34,11 @@ The dry run previews without setup commands, prompts, or project writes. These c
 
 ### Multi-Repository VS Code Workspaces
 
-Once v0.2.3 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+Once v0.2.4 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.4/specfactory-0.2.4-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.4/specfactory-0.2.4-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
 For the previously published v0.1.8 wheel, use:
@@ -58,10 +58,10 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Refreshing an Existing Installation
 
-Once v0.2.3 is published, run its wheel at the root of an existing Gitless workspace:
+Once v0.2.4 is published, run its wheel at the root of an existing Gitless workspace:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.3/specfactory-0.2.3-py3-none-any.whl" specfactory refresh --workspace
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.4/specfactory-0.2.4-py3-none-any.whl" specfactory refresh --workspace
 ```
 
 For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`
@@ -102,7 +102,7 @@ uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project"
 ```
 
-These v0.1.8 migration examples do not install Requirements Discovery. Once v0.2.3 is published, substitute its wheel URL from the installation section to include it.
+These v0.1.8 migration examples do not install Requirements Discovery. Once v0.2.4 is published, substitute its wheel URL from the installation section to include it.
 
 1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
 2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
@@ -123,6 +123,16 @@ The installer does not sign in to Copilot or select model IDs for you. Readiness
 Factory Lead coordinates the existing Spec Kit specification, plan, tasks, and implementation workflow. Approve the specification and plan before implementation, and give final acceptance after the reported QA and review. Routine project-local work uses native Copilot tools and permissions, without controller records, prompt-hook evidence, or command classification.
 
 Starting with v0.2.2, for ambiguous or substantial requests, Factory Lead can load the installed `requirements-discovery` skill for a short interview and confirm scope before drafting the specification. You can also invoke `requirements-discovery` explicitly in Copilot Chat. Scope confirmation is separate from specification and plan approval; declined optional ideas remain excluded. Clear small changes need not go through an extensive interview. These are agent instructions, not guaranteed enforcement.
+
+### Reporting bugs
+
+Describe the symptom to Factory Lead in ordinary language, including reproduction steps and expected behavior if known. Routine bugs do not require a feature specification or plan. Lead coordinates Engineer's assessment and fix, read-only QA verification, and a separate Code Reviewer review. High-risk, destructive or materially ambiguous repairs require your explicit approval before consequential work; an unreproduced symptom is not a verified fix.
+
+This route requires the official opt-in Spec Kit bug extension and its assessment, fix and test skills to be available to the relevant specialists in your Copilot runtime. Spec Factory does not install it. If the extension, a skill, specialist or permission is unavailable, Lead should report the blocker and seek any necessary permission rather than install or bypass it silently. Follow the [official extension documentation](https://github.github.com/spec-kit/reference/agentic-bugfix.html) for prerequisites and installation when authorized.
+
+The extension uses per-bug `assessment.md`, `fix.md` and `test.md`. QA remains read-only and returns actual verification evidence; where it cannot write the report, Lead writes the official-format `test.md`, identifies QA as verifier and itself as writer, and reports the adaptation. A missing original reproduction or inadequate evidence prevents a verified verdict. This adaptation and fresh linked retry slugs depend on the installed extension and delegated runtime; instructions and structural tests do not establish that they work there.
+
+On a QA or review defect, Lead coordinates corrections and fresh verification and review, preserving previous reports. The owner can set a non-negative correction-attempt limit; the default is two after the initial failure. Existing approval boundaries still apply. Lead escalates when the limit is reached, scope changes materially or safe continuation is unavailable; an unavoidable overwrite requires approval for that specific operation. Actual tests, review, limitations and unknown model observations are reported, not assumed.
 
 The owner must explicitly approve destructive, sensitive, out-of-workspace, external, and other high-risk actions. Native permissions and agent instructions are not a sandbox; their enforcement depends on the runtime. Missing telemetry is unknown, not evidence that an action succeeded or a reason by itself to block routine work.
 

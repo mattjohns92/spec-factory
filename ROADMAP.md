@@ -1,10 +1,27 @@
 # Roadmap
 
-This roadmap records work intentionally excluded from the interactive specialist-team first increment. Items require separate scope and owner approval before planning or implementation.
+This roadmap records proposed work beyond the interactive specialist-team first increment. Items require separate scope and owner approval before planning or implementation.
+
+## Factory Lead Bug-Fixing Workflow
+
+**Status:** Implementation accepted by the owner with reduced live-test scope; retry-limit exhaustion and other boundary behavior remain unverified. The owner describes a bug to Factory Lead, which remains the sole owner-facing coordinator. Routine bug fixes do not require a feature specification or implementation plan in the affected project.
+
+**Foundation:** Reuse the official [Spec Kit bug extension](https://github.github.com/spec-kit/reference/agentic-bugfix.html), including its assessment, fix and test stages and their `.specify/bugs/<slug>/assessment.md`, `fix.md` and `test.md` artifacts. The extension is opt-in. Establish compatibility with supported Spec Kit versions and whether its skills are available to delegated agents; if missing or unavailable, report the blocker and seek any necessary permission rather than silently installing or claiming the workflow ran.
+
+**Implementation:**
+
+1. Extend Factory Lead's instructions and, only where needed, the existing handoff and specialist guidance so Lead recognizes bug reports, asks only for essential missing evidence, and delegates assessment and correction to Engineer, official bug testing to QA Engineer, and an independent review to Code Reviewer. Carry the same bug slug and relevant artifacts across handoffs.
+2. Proceed within the requested scope for straightforward, low-risk fixes. Obtain owner approval of the proposed approach before high-risk, destructive or materially ambiguous repairs. Record an unreproduced investigation honestly and request essential evidence; do not claim a definitive fix without adequate evidence.
+3. If QA or review finds a defect, delegate a bounded correction and repeat affected checks, including review of changes after review. Report actual results, changed files, limitations and outstanding decisions.
+4. Keep changes narrow and preserve unrelated dirty or untracked work, native permissions and actual delegation. Use configured model preferences where supported and report actual models when observable; do not make telemetry or model-resolution scripts prerequisites.
+
+**Verification:** Engineer implements, QA Engineer verifies and Code Reviewer reviews this feature. Use disposable test projects, not an existing application, to exercise: a simple UI bug without unnecessary approvals; a reproducible calculation bug with regression coverage; an approval gate for a data or authentication risk; an unreproduced report that requests essential evidence; and a failed QA check followed by correction and re-verification. Report what was actually exercised and any limitations.
+
+**Boundaries:** No new workflow controller, approval engine, provenance controller or mandatory telemetry. Avoid speculative refactoring and unrelated enhancements, and leave the existing feature-development workflow unchanged unless necessary. No commits, publication or release without owner authorization. Approval of this roadmap proposal alone does not authorize implementation.
 
 ## Deferred After the Interactive Demonstration
 
-- Add dedicated bug-fix assessment and idea-assessment routes while preserving the existing Spec Kit feature workflow and owner approval boundaries.
+- Consider a dedicated idea-assessment route while preserving the existing Spec Kit feature workflow and owner approval boundaries. The proposed bug-fixing route is described above.
 - Integrate specialist delegation with the factory CLI and runner, if the interactive demonstration establishes a useful need and a supportable design.
 - Evaluate any factory execution-policy changes for delegated tasks, including role/phase constraints, child-operation scope, fail-closed behavior, and reviewer tool restrictions.
 - Conduct separately authorized Copilot task-payload, Windows sandbox, and compatibility probes before relying on new automated execution paths. Do not treat interactive demonstration evidence as factory-runner or sandbox certification.
@@ -40,7 +57,7 @@ Status compares the observation with the instructions shipped in v0.1.2: **Exist
 ## Ordering and Gates
 
 1. Complete and review the owner-approved interactive first increment, including actual tests, review findings, and disclosed evidence limitations.
-2. Reassess the deferred routes and factory integration as separate features with their own specifications, plans, approval gates, and security review.
+2. Reassess the proposed bug-fixing workflow, deferred idea-assessment route and factory integration as separate features, with appropriate specifications, plans, approval gates and security review. Routine bugs handled by the proposed workflow would not themselves require feature specifications or plans.
 3. Run security or compatibility probes only with their own explicit authorization and isolated test scope.
 
 Nothing in this roadmap authorizes implementation, hosted runs, policy changes, security probes, or external actions.

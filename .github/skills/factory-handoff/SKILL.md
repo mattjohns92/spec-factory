@@ -19,6 +19,10 @@ For specifications and handoffs, derive measurable functional outcomes from conf
 
 Use native Copilot delegation and the runtime's configured model preferences. Apply only documented, approved fallbacks within the project's cost limits. An unconfigured or unavailable configured model may use the runtime default only when that is permitted by the approved cost policy. Otherwise report the blocker. A model-resolution command is not required.
 
+For bug assignments, carry the original bug, attempt slug and preceding attempt, original reproduction, official assessment and fix paths, risks, approved scope and implementation state. Include relevant changed and untracked files and enough content identity to detect stale evidence. QA returns its actual verdict, findings, commands, results and limitations without editing; Lead is the report writer when adapting the official test report. Provide Code Reviewer the actual change and QA evidence. Preserve prior reports and report unavailable skills, permissions or evidence rather than claiming success.
+
+In bug handoffs distinguish owner-provided text, slug and evidence from Lead-generated or Engineer-observed material, including any reproduction command and hash; label an unknown source as unknown instead of guessing. Do not attribute generated or observed material to the owner merely because it was approved or acknowledged.
+
 Return the outcome, changed or inspected paths, exact checks and results, skipped or unavailable checks, and open risks. Report actual model and delegation details only when observable; missing telemetry is unknown, not a failure or proof of success. Do not claim independent review or technical enforcement without evidence.
 
 Finish and inspect the assigned work before marking it complete. Review the actual final change against the approved requirements, plan, and test evidence. If later changes affect reviewed code, obtain a focused re-review. Report incomplete QA or review honestly.

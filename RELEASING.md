@@ -34,6 +34,12 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.4 Release Notes
+
+- Adds a Factory Lead bug-fixing workflow using the opt-in Spec Kit bug extension, with Engineer assessment and fixes, read-only QA and separate review.
+- Gates consequential high-risk repairs on owner approval and preserves prior reports across linked correction attempts. QA returns evidence for Lead to write the verification report.
+- Instructions are not a permission enforcement mechanism. Retry-limit exhaustion and some boundary behavior were not verified in live exercises.
+
 ## v0.2.3 Release Notes
 
 - Adds an explicit managed-file refresh with a read-only preview, reviewed batch confirmation, verified backups, and conservative handling of customizations and unknown ownership.

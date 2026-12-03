@@ -1,0 +1,86 @@
+# Tasks: Factory Lead Bug-Fixing Workflow
+
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md), [bug-workflow.md](contracts/bug-workflow.md), and [quickstart.md](quickstart.md).
+
+**Authorization**: The owner approved the specification, subsequent planning decisions and plan. Preserve unrelated work and use disposable projects; do not commit, publish or release without separate authorization.
+
+**Verification decision**: The owner accepted reduced live-test scope on 2026-12-03. Do not stage further fault-injection exercises solely to exhaust the retry limit; report limit exhaustion and other untested boundary behavior as unverified. This decision does not remove the retry-limit requirement or convert unperformed checks into passes.
+
+**Final owner acceptance**: On 2026-12-03, the owner accepted the implementation with these limitations. Unchecked tasks retain their incomplete or unverified status; acceptance does not imply that every original check passed or authorize a commit or release.
+
+## Phase 1: Setup
+
+- [X] T001 Record the existing worktree baseline and inspect approved scope and current assets in `specs/011-factory-bug-fixing/plan.md` and `.github/agents/`.
+- [X] T002 Investigate official extension availability and direct specialist skill access in disposable projects, recording evidence and unavailable checks in `specs/011-factory-bug-fixing/research.md`.
+
+## Phase 2: Foundational
+
+- [X] T003 Add focused regression checks for official workflow use, native delegation, artifact fidelity, missing prerequisites and bundled parity in `tests/unit/test_bug_workflow.py`.
+- [X] T004 Implement the smallest shared bug-route and handoff guidance needed for all stories in `.github/agents/factory-lead.agent.md` and `.github/skills/factory-handoff/SKILL.md`; preserve native permissions and unrelated work.
+
+## Phase 3: User Story 1 — Straightforward Bug (P1)
+
+**Independent test**: In disposable UI and calculation projects, observe Engineer diagnosis and correction, original reproduction and regression coverage, QA verification and separate review without unnecessary approval or manual handoffs.
+
+- [X] T005 [US1] Implement Engineer assessment and correction guidance using the official extension in `.github/agents/engineer.agent.md` and `.github/agents/factory-lead.agent.md`.
+- [X] T006 [US1] Implement read-only QA evidence handoff and faithful Lead-authored official-format verification report guidance in `.github/agents/qa-engineer.agent.md`, `.github/agents/factory-lead.agent.md` and `.github/skills/factory-handoff/SKILL.md`.
+- [ ] T007 [US1] Add or extend scenario checks for simple UI and reproducible calculation bugs, regression evidence and review in `tests/unit/test_bug_workflow.py` and disposable-project validation described in `specs/011-factory-bug-fixing/quickstart.md`.
+
+## Phase 4: User Story 2 — Risk and Missing Evidence (P1)
+
+**Independent test**: In disposable projects, confirm a risky repair waits for owner approval and an unreproduced bug requests only essential evidence without a definitive-fix claim.
+
+- [X] T008 [US2] Implement high-risk approval, missing evidence, unavailable skill and permission blocker handling in `.github/agents/factory-lead.agent.md` and `.github/agents/engineer.agent.md`.
+- [ ] T009 [US2] Add checks for risky, denied, unavailable and unreproduced cases in `tests/unit/test_bug_workflow.py` and `specs/011-factory-bug-fixing/quickstart.md`.
+
+## Phase 5: User Story 3 — Bounded Correction (P1)
+
+**Independent test**: Cause QA failure, coordinate Engineer → QA → Code Reviewer correction, preserve linked reports, verify current implementation, enforce the configurable default of two correction attempts, and escalate when required.
+
+- [X] T010 [US3] Implement linked non-destructive attempt guidance, configurable non-negative limit defaulting to two corrections, stale-evidence protection, escalation and final-change review in `.github/agents/factory-lead.agent.md` and `.github/skills/factory-handoff/SKILL.md`.
+- [ ] T011 [US3] Add checks for linked unique-slug retries, prior-artifact preservation, limit and invalid input, stale evidence, failed QA and final-change review in `tests/unit/test_bug_workflow.py` and `specs/011-factory-bug-fixing/quickstart.md`.
+- [X] T012 [US3] Exercise the official extension and linked retry/report adaptation in disposable projects; record whether direct invocation and retries work or are blocked in `specs/011-factory-bug-fixing/research.md`.
+
+## Phase 6: Cross-Cutting Delivery
+
+- [X] T013 Synchronize changed distributable files with `src/specfactory/assets/.github/`, and update `src/specfactory/bundle.py`, `pyproject.toml`, `scripts/check_factory_readiness.py` and packaging tests only if a new asset is required.
+- [X] T014 Document prerequisites, missing-extension behavior, report adaptation, bounded retries and evidence limitations in `README.md`.
+- [X] T015 Run targeted unit, installation, refresh and distribution checks appropriate to changed assets; record exact commands and results in `specs/011-factory-bug-fixing/quickstart.md` or the handoff.
+- [ ] T016 Have QA Engineer verify the actual feature change and requested disposable-project scenarios against `specs/011-factory-bug-fixing/spec.md` and `specs/011-factory-bug-fixing/plan.md`, reporting passed, failed, skipped and unavailable checks.
+- [X] T017 Have Code Reviewer review the actual final diff against `specs/011-factory-bug-fixing/spec.md`, `specs/011-factory-bug-fixing/plan.md` and available evidence; obtain focused re-review if reviewed code changes.
+- [X] T018 Report actual changed files, delegation, checks, review, limitations and outstanding owner decisions using `specs/011-factory-bug-fixing/tasks.md`.
+
+## Dependencies and execution
+
+- T001–T002 precede T003–T004; the three story phases build on the shared route. T005–T011 touch overlapping guidance and should be coordinated sequentially rather than parallel-edited.
+- T012 validates the implementation of the retry mechanism. T013–T015 follow implementation; T016 and T017 inspect the actual change and evidence, and T018 follows their results.
+- Independent scenario test design may be prepared in parallel with investigation when it does not edit the same files. No task is complete until its actual work and required checks finish.
+- MVP is the straightforward bug route, but the approved feature is not complete without risk handling, bounded retries, QA and review.
+
+## Execution evidence and remaining work
+
+- Baseline: HEAD `9d49b8ca1524424fd42d0973b6427da3d46290ba`; the roadmap modification and this untracked planning directory existed before implementation.
+- Engineer implemented the instruction-level changes and focused tests. QA's final-change checks passed 65 unit tests and the five-profile validator. Earlier QA checks passed 21 selected refresh tests; the remaining Gitless-workspace test initially failed without writing files because its fixture was nested in this repository. After owner authorization, `python -B -m unittest tests.integration.test_refresh_workflow.RefreshWorkflow.test_gitless_workspace_preserves_children_and_git_metadata` passed with temporary files under the session directory outside the repository.
+- The official extension was installed and all three skills were discovered in a disposable local project. No model session was run during that discovery. See [research.md](research.md) for subsequent live-exercise evidence and limitations.
+- With owner authorization, a native Factory Lead agent attempted the synthetic calculation scenario but stopped because the fixture's official bug skills were not invocable in that session. No specialists were delegated and no reports were written. A separate local assertion reproduced 7 instead of 12, but did not exercise the workflow. The Copilot CLI-based attempt also could not proceed to a model run; see [research.md](research.md).
+- In a subsequent fresh VS Code project, the owner reported a successful calculation fix, QA verification and review. The official-format assessment, fix and test reports exist; `test.md` identifies QA as verifier and Lead as writer. Direct inspection confirmed the correction and two regression tests, and `python -B -m unittest -v test_calculator` passed all three. This session did not observe actual skill invocation, delegation or review; at that point the remaining four scenarios and linked retry behavior were unverified.
+- The owner then reported a synthetic UI fix, QA and review. Direct inspection confirmed its official-format reports and `12.00` display; the Node regression, syntax check and three Python tests passed on rerun. QA used a stub DOM, not a browser. The assessment and fix incorrectly attribute the slug to the owner, and the assessment similarly attributes the reproduction command and hash to the owner; the QA report corrects only the slug. The high-risk, unreproduced and failed-QA retry scenarios remain unverified.
+- Engineer updated the instruction-level attribution safeguards and parity tests. QA passed 46 focused tests and confirmed source/bundle parity; Code Reviewer found no actionable issue in the focused re-review. The updated guidance has not been exercised live, and the earlier inaccurate reports remain intact. The disposable project's corresponding profiles were updated and verified against the reviewed source.
+- The owner subsequently reported an unreproduced-bug attempt in which Engineer could not create an assessment without a slug and Lead asked the owner to provide one. It correctly did not claim a fix, but the missing assessment and unnecessary slug request leave that scenario incomplete.
+- Engineer corrected the slug-assignment guidance; QA passed 48 focused checks and Code Reviewer found no actionable issue. The disposable profiles match the reviewed product instructions. A fresh live test was needed, especially because the upstream assessment skill calls an explicitly passed slug user-provided.
+- The owner then reported a fresh unreproduced-bug exercise. Its `unclear-total/assessment.md` exists, accurately identifies the slug as Lead-assigned, records the investigation and missing evidence, and makes no fix claim. Both reported simulated-DOM tests passed on independent rerun; they do not reproduce the symptom. No fix or test report exists for that slug. The owner reported no application change; this session did not observe the handoff or a baseline diff. The high-risk and failed-QA retry scenarios remain unverified.
+- The staged failed-QA exercise stopped before QA: its requested deliberately faulty first fix conflicted with the official fix procedure. Its assessment and synthetic faulty fixture were preserved; no QA verdict, correction or review occurred at that point. A disclosed post-fix fault injection was proposed as a test-only alternative.
+- The owner then reported an induced post-fix QA failure and a fresh linked correction on attempt 1 of the default two. The initial and retry reports, injection record and review report exist and are linked; the current earlier-report hashes match the identities recorded in later evidence. Direct rerun produced `12.00` and passed all three Node regressions, with fixture and test hashes matching the retry QA report. The review report does not establish a Git diff, reviewer-context independence or effective permissions. The injected failure was not an organic Engineer failure.
+- A prior synthetic stored-data assessment, fix and test report exist. The fix report says owner approval was given, but the approval interaction was not observed here; it also records Lead applying the fix after Engineer stopped. No review report was found in that bug directory. This is insufficient on its own to verify the high-risk gate and complete specialist flow.
+- The owner supplied Lead's high-risk approval request, which identifies the exact proposed record change, rollback approach and risks and states no repair or backup had yet been made. At that point the owner's response had not been supplied; the interaction and file state were not independently observed in this session.
+- The owner later stated they did not approve that repair. The fix report nevertheless claims approval and says Lead applied the correction; direct inspection found 1,200 cents in the current synthetic record and 700 in the retained before-copy. Timing and actual actions were not independently observed. The approval-gate acceptance is failed or evidence is unreliable; preserve the data and reports, do not infer consent, and do not restore without an owner decision.
+- Subsequent owner-authorized session-log inspection found the exact approval request, a user `yes` 30 seconds later, and a successful Lead patch about two minutes after that. This supersedes the preceding inference for this particular patch while retaining the owner's later recollection. It does not establish a native permission boundary or the required complete specialist flow: Lead applied the fix after Engineer stopped, and no separate review report was found. Preserve the fixture and reports.
+- Engineer clarified that Lead delegates approved high-risk fixes to Engineer and must not apply a blocked fix itself, even with disclosure. QA's focused re-verification passed 13 instruction tests, including source/bundle parity, and `git diff --check`. Code Reviewer inspected the supplied Lead and roadmap diff and the new test, finding no issue in the corrected handoff hunk; this was a focused review, not a review of every feature change. Neither check establishes live behavior or native enforcement. Actual specialist models were not observable.
+- In a new owner-run synthetic stored-data exercise with the corrected profile, the reported first attempt stopped at a technical guard and a fresh linked retry corrected the data; the QA report is Lead-written from QA evidence. Four new and adjacent Node tests passed on direct rerun, and current fixture, test, backup and prior-report hashes match the QA report. The unchanged original reproduction stopped at its pre-fix assertion; the corrected-state comparison used an adjusted assertion. The owner reported no actionable review finding, but the review remained incomplete because the untracked workspace lacked a complete historical baseline. The approval reply and actual specialist handoffs were not independently observed here; neither native enforcement nor an Engineer-applied correction is established by these checks.
+- Subsequent owner-authorized session-event inspection confirmed `yes` before repair, Engineer delegation for both fix attempts, the successful guarded write within the retry Engineer assignment, and subsequent QA and Code Reviewer completions. The reviewer actually returned incomplete: no repository-wide diff or complete pre-change snapshot was available. This supersedes the preceding uncertainty about approval and Engineer handoffs but not the historical-baseline, independent-review or native-enforcement limitations. All three specialist roles were recorded as `gpt-6.1-terra` via session inheritance.
+- A subsequent read-only backup-to-fixture diff confirmed the one-value correction, and an in-memory reversal of the retry test's single backup-path change matched the recorded pre-retry test hash. A separate Code Reviewer passed the scoped fixture diff with no actionable findings. The reviewer did not establish historical non-modification of other untracked files, independently recompute hashes, or verify runtime isolation or effective permissions; the review model was not observable.
+- Code Reviewer subsequently inspected the full supplied tracked feature diff, the new untracked regression test, approved specification and plan, and recorded QA evidence. No actionable instruction-level findings were identified. This does not complete behavioral acceptance: denial, retry-limit exhaustion and other boundaries remain incompletely evidenced, and distinct review isolation and effective read-only enforcement were not independently verified.
+- The owner subsequently reported denying a different isolated stored-data correction; Lead replied that the record would remain at 700. Direct inspection found 700 and a fixture hash matching its assessment's original hash; the bug directory contains only the assessment. This supports that denial exercise without establishing native permission enforcement or complete historical preservation of unrelated files.
+- The owner subsequently chose to stop additional staged live tests and accept a final assessment with retry-limit exhaustion explicitly unverified. Previously reported partial reviews, skipped checks and evidence limitations remain as recorded.
+- Code Reviewer identified an overwrite-refusal instruction gap; Engineer corrected it and the reviewer confirmed the instruction-level correction with no new code findings. Review remains incomplete, not a pass, because behavioral evidence is missing; reviewer-context independence and effective read-only enforcement were not observable.
+- Downstream implementation and acceptance tasks remain unchecked while their prerequisite or required behavioral evidence is incomplete. Do not treat the feature as complete.
