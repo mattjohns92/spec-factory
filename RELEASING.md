@@ -34,6 +34,23 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.5 Release Notes
+
+- Adds incremental story-delivery guidance for story-scoped handoffs, per-story guides and checkpoints, QA/review evidence, and known-issue references.
+- Updates the packaged Factory Lead and specialist profiles. These are instructions, not runtime-enforced permission controls.
+- The final T029 manual integration was partial: automatic continuation was waived and not tested, and direct native dispatch/authentication telemetry was unavailable.
+
+### Candidate Verification
+
+- The first full-suite attempt found one reliability wording assertion failure. The missing phrase was restored in the source and packaged Code Reviewer profiles; the focused reliability/profile check then passed 91 tests.
+- `python -m unittest discover -s tests -t .` — **PASS**, 676 tests, `OK (skipped=7)`, exit 0. The expected missing-root diagnostic appeared; skip reasons were not individually inspected.
+- Focused Code Reviewer re-review of the wording correction — **PASS** for the exact guard phrase and source/package parity; this was not a broad diff review.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-directory-outside-checkout> .` — **PASS**.
+- The wheel and source distribution matched the explicit archive allowlists (23 wheel files; 24 sdist files). Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows x86_64.
+- SHA-256 wheel: `15aba7386ff29da2a5774af74cb89944871c596dc62e3370a7f1d827e30fa7ca`.
+- SHA-256 sdist: `5886dd8c618fb49a6a1e6d3a2b27cfa81c69530c8bc0b409324cd645bd058ae1`.
+
 ## v0.2.4 Release Notes
 
 - Adds a Factory Lead bug-fixing workflow using the opt-in Spec Kit bug extension, with Engineer assessment and fixes, read-only QA and separate review.
