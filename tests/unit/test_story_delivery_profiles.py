@@ -1,0 +1,472 @@
+import re
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LEAD_PROFILE = Path(".github/agents/factory-lead.agent.md")
+ENGINEER_PROFILE = Path(".github/agents/engineer.agent.md")
+QA_PROFILE = Path(".github/agents/qa-engineer.agent.md")
+REVIEWER_PROFILE = Path(".github/agents/code-reviewer.agent.md")
+
+
+class StoryDeliveryProfileTests(unittest.TestCase):
+    """Check story delivery instructions and packaging, not live agent behavior."""
+
+    def setUp(self):
+        self.profile = (ROOT / LEAD_PROFILE).read_text(encoding="utf-8").lower()
+        self.engineer_profile = (ROOT / ENGINEER_PROFILE).read_text(encoding="utf-8").lower()
+
+    def assert_profile_includes(self, *phrases):
+        self.assertEqual([phrase for phrase in phrases if phrase not in self.profile], [])
+
+    def assert_engineer_profile_includes(self, *phrases):
+        self.assertEqual(
+            [phrase for phrase in phrases if phrase not in self.engineer_profile],
+            [],
+        )
+
+    def assert_profile_rules(self, path, *patterns):
+        profile = " ".join((ROOT / path).read_text(encoding="utf-8").lower().split())
+        missing = [pattern for pattern in patterns if not re.search(pattern, profile)]
+        self.assertFalse(missing, f"{path} missing rules: {', '.join(missing)}")
+
+    def lead_paragraph(self, opening):
+        paragraphs = (" ".join(text.split()) for text in re.split(r"\n[ \t]*\n", self.profile))
+        matches = [paragraph for paragraph in paragraphs if paragraph.startswith(opening)]
+        self.assertEqual(len(matches), 1, f"Expected one Lead paragraph beginning {opening!r}")
+        return matches[0]
+
+    def test_planning_prepares_guides_before_implementation(self):
+        self.assert_profile_includes(
+            "during planning",
+            "ask the architect to draft",
+            "for each approved story",
+            "stories/us-nnn/quickstart.md",
+            "verify each guide against the approved criteria before implementation",
+        )
+
+    def test_guide_contents_are_actionable_and_bounded(self):
+        self.assert_profile_includes(
+            "story identifier and objective",
+            "prerequisites",
+            "required data or configuration",
+            "exercise steps",
+            "expected results",
+            "negative or edge checks",
+            "later-story exclusions",
+            "genuine dependencies and limitations",
+        )
+
+    def test_planning_discloses_limits_without_changing_approved_stories(self):
+        self.assert_profile_includes(
+            "practical impact on what can be verified",
+            "do not claim independence",
+            "ask the owner before changing approved behavior or reordering, splitting, or combining stories",
+        )
+
+    def test_root_guide_and_legacy_workflow_are_preserved(self):
+        self.assert_profile_includes(
+            "preserve the feature-root `quickstart.md`",
+            "end-to-end guide for cross-story workflows and integration",
+            "not a concatenation of story guides",
+            "existing spec kit workflow without forced migration",
+        )
+
+    def test_engineer_handoff_is_bounded_to_the_current_story(self):
+        self.assert_engineer_profile_includes(
+            "current story identifier",
+            "acceptance criteria",
+            "applicable tasks",
+            "applicable plan",
+            "acceptance guide",
+            "known constraints",
+            "approved dependencies",
+            "expected deliverables",
+            "correction scope",
+            "feature-level task list",
+            "not an instruction to implement the entire feature",
+        )
+
+    def test_engineer_includes_only_minimum_necessary_foundation(self):
+        self.assert_engineer_profile_includes(
+            "minimum foundational work",
+            "necessary for the current story or an approved dependency",
+            "does not authorize later-story or unrelated functionality",
+        )
+
+    def test_factory_lead_assesses_the_story_before_starting(self):
+        self.assert_profile_includes(
+            "before starting each story, assess",
+            "approved acceptance criteria",
+            "applicable tasks and dependencies",
+            "story guide",
+            "likely change areas",
+            "relative size",
+            "material risks",
+            "preceding-story checkpoint",
+            "if prerequisites or context are missing, pause and clarify",
+        )
+
+    def test_factory_lead_reassesses_material_deviation_before_proceeding(self):
+        self.assert_profile_includes(
+            "material deviation",
+            "substantial unrelated refactor",
+            "new infrastructure",
+            "new behavior",
+            "repeated regressions",
+            "necessity",
+            "simpler alternatives",
+            "deferral",
+            "owner authorization",
+            "before proceeding with material out-of-scope work",
+        )
+
+    def test_factory_lead_uses_size_as_a_signal_not_a_fixed_limit(self):
+        self.assert_profile_includes(
+            "size is treated as a signal for reassessment",
+            "not an arbitrary file, line, or commit limit",
+        )
+
+    def test_feature_quickstarts_do_not_require_an_external_fixture(self):
+        self.assertNotIn("`specfactory_test_project`", self.profile)
+        self.assertNotIn("distinct disposable copy", self.profile)
+
+    def test_quickstart_checkpoint_records_observed_evidence(self):
+        self.assert_profile_includes(
+            "actual command or action",
+            "actual output or observed result",
+            "exit status when applicable",
+            "actual changed paths",
+            "unavailable task, model, or runtime metadata as unknown",
+            "only report live native dispatch when the assignment and result were observed",
+        )
+
+    def test_readiness_requires_complete_evidence_and_passing_quality_gates(self):
+        self.assert_profile_includes(
+            "`ready for owner decision` only when",
+            "required quickstart outcomes and evidence are complete",
+            "qa and review pass",
+            "no blocking finding remains",
+            "`not ready`",
+            "`blocked`",
+        )
+
+    def test_quickstart_readiness_does_not_authorize_progression(self):
+        self.assert_profile_includes(
+            "neither passing tests nor readiness counts as acceptance",
+            "do not start the next story on that basis",
+        )
+
+    def test_story_summary_records_what_was_approved_delivered_and_verified(self):
+        summaries = [
+            " ".join(paragraph.split())
+            for paragraph in self.profile.split("\n\n")
+            if "stories/us-nnn/summary.md" in paragraph
+        ]
+        fields = {
+            "checkpoint record": r"(?:record|write|save)\b[^.]*stories/us-nnn/summary\.md",
+            "approved behavior": r"approved behavior",
+            "actual changes": r"actual (?:changes|implementation)",
+            "approximate change size": r"approximate (?:change )?size",
+            "generated files where practical": r"distinguish\w*[^.]*generated files[^.]*"
+            r"(?:where|when) practical",
+            "automated and manual checks actually run": r"actual automated and manual checks"
+            r"|automated and manual checks (?:actually )?(?:run|performed)",
+            "QA and review outcomes": r"qa and (?:code )?review (?:outcomes|results|verdicts)",
+            "known-issue IDs": r"known[- ]issue (?:ids|identifiers)",
+            "outstanding work": r"outstanding work",
+            "limitations": r"limitations",
+            "status": r"\bstatus\b",
+        }
+        missing = [
+            field for field, pattern in fields.items()
+            if not any(re.search(pattern, summary) for summary in summaries)
+        ]
+        self.assertFalse(missing, f"stories/us-NNN/summary.md missing fields: {', '.join(missing)}")
+
+    def test_factory_lead_requires_owner_acceptance_before_next_story_by_default(self):
+        paragraph = self.lead_paragraph("by default, present the checkpoint")
+        self.assertTrue(
+            paragraph.startswith(
+                "by default, present the checkpoint and wait for explicit owner "
+                "acceptance before starting the next story."
+            ),
+            paragraph,
+        )
+        self.assertIn(
+            "if the selection cannot be reliably observed for the current feature run, "
+            "report that limitation and use the default pause.",
+            paragraph,
+        )
+
+    def test_automatic_continuation_requires_explicit_run_local_selection_and_clean_checkpoint(self):
+        paragraph = self.lead_paragraph("automatic continuation is allowed only")
+        self.assertTrue(
+            paragraph.startswith(
+                "automatic continuation is allowed only if the owner explicitly selects it "
+                "for the current feature run, the checkpoint is ready under the rules above, "
+                "qa and code review both pass, and no unresolved blocking findings remain."
+            ),
+            paragraph,
+        )
+        self.assertIn(
+            "write and present the checkpoint before continuing to the next story "
+            "without another routine approval.",
+            paragraph,
+        )
+        self.assertIn(
+            "feature or story approval does not select automatic continuation; neither does "
+            "an instruction to implement a story, a selection in another run, or silence.",
+            paragraph,
+        )
+        self.assertIn(
+            "do not persist the selection as a preference or configuration, "
+            "or carry the mode across feature runs.",
+            paragraph,
+        )
+
+    def test_incomplete_or_blocked_checkpoint_is_not_accepted_and_cannot_auto_advance(self):
+        paragraph = self.lead_paragraph("report `ready for owner decision` only when")
+        self.assertIn(
+            "if required evidence, qa, or review is incomplete, blocked, failed, or partial, "
+            "or blocking findings remain unresolved, report actual status: `not ready` for "
+            "failures or unresolved blockers, or `blocked` or `incomplete` when evidence or "
+            "prerequisites prevent full verification.",
+            paragraph,
+        )
+        self.assertIn(
+            "give the reason, do not claim full verification or report the story as accepted, "
+            "and do not advance automatically.",
+            paragraph,
+        )
+
+    def test_factory_lead_gives_concise_updates_at_meaningful_points(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"concise (?:progress )?updates"
+            r"(?=[^.]*milestones?)(?=[^.]*material findings?)"
+            r"(?=[^.]*decisions?)(?=[^.]*checkpoints?)",
+            r"(?:without|rather than|not|never)[^.]*(?:tool-by-tool|every tool call|each tool call)",
+        )
+
+    def test_qa_and_reviewer_classify_finding_origin_and_story_impact(self):
+        for path in (QA_PROFILE, REVIEWER_PROFILE):
+            with self.subTest(profile=path.name):
+                self.assert_profile_rules(
+                    path,
+                    r"classif\w*[^.]*findings|findings[^.]*classif\w*",
+                    r"introduced regressions?",
+                    r"story[- ]blocking (?:pre[- ]existing|existing) defects?",
+                    r"unrelated pre[- ]existing defects?",
+                    r"uncertain[- ]origins?",
+                    r"optional improvements?|technical debt",
+                    r"proportionate[^.]*baseline|baseline[^.]*proportionate",
+                    r"(?:preserve|retain|report) (?:the )?uncertainty",
+                    r"(?:do not|never)[^.]*label[^.]*regression[^.]*(?:without|unless)",
+                )
+
+    def test_qa_runs_story_checks_and_reports_only_observed_evidence(self):
+        self.assert_profile_rules(
+            QA_PROFILE,
+            r"acceptance criteria",
+            r"(?:story|story-specific) (?:quickstart|guide)",
+            r"negative (?:checks|cases|behavior)",
+            r"regression checks",
+            r"exact commands or (?:procedures|actions)",
+            r"actual (?:outcomes|results)",
+            r"limitations",
+            r"do not (?:claim|report)[^.]*checks?[^.]*(?:not run|not perform)",
+            r"do not (?:edit|write)[^.]*\b(?:implementation|source)\b[^.]*tests",
+        )
+
+    def test_reviewer_independently_inspects_story_diff_and_qa_evidence(self):
+        self.assert_profile_rules(
+            REVIEWER_PROFILE,
+            r"independently (?:review|inspect)|independent review",
+            r"actual (?:story )?diff",
+            r"(?:story|approved) (?:requirements|acceptance criteria)",
+            r"qa (?:test )?evidence",
+            r"correctness",
+            r"regressions",
+            r"security",
+            r"reliability",
+            r"scope (?:expansion|creep)",
+            r"compatibility with (?:relevant )?existing behavior",
+        )
+
+    def test_lead_assigns_independent_story_qa_and_review(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"(?:independent[^.]*\bqa\b|\bqa\b[^.]*independent)",
+            r"(?:independent[^.]*\breview\b|\breview\b[^.]*independent)",
+        )
+
+    def test_lead_coordinates_bounded_correction_and_reverification(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"(?:correct|fix)\w*[^.]*introduced regressions?[^.]*before (?:story )?acceptance"
+            r"|introduced regressions?[^.]*(?:correct|fix)\w*[^.]*before (?:story )?acceptance",
+            r"(?:repeat|rerun)[^.]*affected[^.]*(?:qa|checks)[^.]*review",
+            r"story[- ]blocking (?:pre[- ]existing|existing) defects?",
+            r"proportionate[^.]*in[- ]scope|in[- ]scope[^.]*proportionate",
+            r"owner authorization[^.]*scope expansion|scope expansion[^.]*owner",
+            r"(?:record|report)[^.]*unrelated[^.]*findings|unrelated[^.]*findings[^.]*record",
+        )
+
+    def test_engineer_does_not_treat_findings_as_repair_authority(self):
+        self.assert_profile_rules(
+            ENGINEER_PROFILE,
+            r"(?:correct|fix)[^.]*introduced regressions?",
+            r"(?:correct|fix)[^.]*existing story blockers? only (?:when|if) "
+            r"lead approves[^.]*proportionate[^.]*in[- ]scope fix",
+            r"(?:pause|stop)[^.]*material[^.]*scope",
+            r"(?:do not (?:repair|fix|include)|does not authorize)[^.]*unrelated[^.]*defects?",
+            r"(?:do not (?:repair|fix|include)|does not authorize)[^.]*uncertain",
+            r"(?:do not (?:repair|fix|include)|does not authorize)[^.]*optional",
+        )
+
+    def test_lead_escalates_serious_risks_without_authorizing_unrelated_changes(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"serious[^.]*security",
+            r"financial[- ]correctness",
+            r"data[- ]loss",
+            r"(?:escalat\w*|report)[^.]*\bserious\b[^.]*\brisks? to (?:the )?owner\b",
+            r"(?:pause|stop|do not proceed)[^.]*(?:safe|risk)",
+            r"(?:do not|does not)[^.]*authoriz\w*[^.]*unrelated (?:changes|repairs|work)",
+        )
+
+    def test_lead_reassesses_repeated_design_corrections_without_a_hard_cap(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"(?:about|approximately|roughly) (?:two|2) substantial correction"
+            r"[^.]*same (?:underlying )?design problem",
+            r"\breassess\w*[^.]*approach",
+            r"not a (?:hard|fixed) (?:limit|cap)",
+        )
+
+    def test_lead_prefers_existing_registry_and_only_falls_back_when_absent(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"(?:record|reuse|use)\b[^.]*suitable existing project[- ]level[^.]*registry",
+            r"affected (?:project )?repository[^.]*docs/known-issues\.md`?[^.]*"
+            r"(?:if|when) (?:none|no suitable (?:project[- ]level )?registry) exists"
+            r"|(?:if|when) (?:none|no suitable (?:project[- ]level )?registry) exists"
+            r"[^.]*affected (?:project )?repository[^.]*docs/known-issues\.md",
+            r"(?:do not|never|must not)[^.]*create[^.]*"
+            r"(?:feature[- ]local registry|registry[^.]*feature (?:specification )?director)",
+        )
+
+    def test_lead_requires_initial_known_issue_fields_and_repository_identity(self):
+        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        for field in (
+            r"stable (?:id|identifier)\b", r"\bdescription\b", r"\bseverity\b",
+            r"affected area", r"supporting evidence", r"origin confidence",
+            r"originating story", r"initial `?open`? status|status[^.;]*initial[^.;]*\bopen\b",
+            r"affected repository[^.;]*multi[- ]repository|multi[- ]repository[^.;]*affected repository",
+        ):
+            self.assertRegex(record, field)
+
+    def test_lead_uses_id_only_artifact_references_without_adding_blockers_or_repairs(self):
+        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        self.assertRegex(
+            record,
+            r"(?=[^.]*\bstory\b)(?=[^.]*\bqa\b)(?=[^.]*\breview\b)(?=[^.]*\bsummary\b)"
+            r"(?=[^.]*\b(?:id|identifier)s?\b)(?=[^.]*(?:rather than|without) duplicat)"
+            r"[^.]*\bartifacts\b",
+        )
+        self.assertRegex(
+            record,
+            r"recording (?:an? |the )?(?:issue|finding)[^.]*(?:neither|does not|never)"
+            r"[^.]*\bblock(?:er|ing)?\b[^.]*"
+            r"(?:grants? repair authority|authoriz\w*[^.]*(?:repair|fix))",
+        )
+
+    def test_qa_and_reviewer_reference_recorded_issues_by_id_without_repair_authority(self):
+        for path in (QA_PROFILE, REVIEWER_PROFILE):
+            with self.subTest(profile=path.name):
+                paragraphs = re.split(r"\n[ \t]*\n", (ROOT / path).read_text(encoding="utf-8").lower())
+                rules = {
+                    "story artifact references known-issue IDs": r"(?=[^.]*\bstory\b)"
+                    r"(?=[^.]*\b(?:artifacts?|reports?|qa\.md|review\.md)\b)"
+                    r"[^.]*\b(?:known[- ]issue ids?|known[- ]issue identifiers?"
+                    r"|(?:known[- ]|recorded )issues? by (?:id|identifier))\b",
+                    "no copied full issue record": r"(?:do not|never|rather than|without)"
+                    r"[^.]*\b(?:copy|reproduc|duplicat)\w*[^.]*\brecords?\b",
+                    "no repair authority from recording or referencing an issue":
+                    r"(?:record\w*|referenc\w*)[^.]*(?:does not|must not|never|nor)"
+                    r"[^.]*(?:authoriz\w*[^.]*(?:repairs?|fix)|grants? repair authority)"
+                    r"|(?:do not|never) authoriz\w*[^.]*(?:repairs?|fix)[^.]*(?:record|referenc)",
+                }
+                issue_rules = " ".join(
+                    " ".join(paragraph.split()) for paragraph in paragraphs
+                    if re.search(r"known[- ]issues?|recorded issues?", paragraph)
+                )
+                missing = [rule for rule, pattern in rules.items() if not re.search(pattern, issue_rules)]
+                self.assertFalse(missing, f"{path.name} missing: {', '.join(missing)}")
+
+    def test_lead_explicitly_excludes_advanced_known_issue_workflows(self):
+        exclusions = {
+            "Requirements Discovery surfacing": r"(?:requirements )?discovery\b",
+            "planning surfacing": r"\bplanning\b",
+            "cross-feature discovery": r"\bcross[- ]feature\b[^.!?]*\b(?:discover|search)\w*",
+            "advanced deduplication": r"\badvanced (?:deduplication|duplicate (?:detection|matching))",
+            "lifecycle management": r"\blifecycle (?:management|transitions?)",
+            "automatic resolution": r"\b(?:automatic\w* (?:resolution|resolv\w*)|auto[- ]resolv\w*)",
+            "automatic closure": r"(?:automatic\w*|auto[- ])[^.!?]*\bclos(?:e|ing|ure)\b|auto[- ]clos\w*",
+            "Bug Fixing ID integration": r"(?=[^.!?]*bug fixing)(?=[^.!?]*\b(?:ids?|identifiers?)\b)"
+            r"[^.!?]*\bintegrat\w*",
+            "resolved history": r"\bresolved(?:[- ]issues?)?[- ]history\b",
+            "issue-management reporting": r"\b(?:resolved[- ]issue|issue[- ]management)[^.!?]*\breporting\b",
+            "automatic addition to new specs": r"(?=[^.!?]*\bauto(?:matic\w*|[- ]))"
+            r"(?=[^.!?]*\bnew spec(?:ification)?s\b)[^.!?]*\b(?:add|includ|inclus)\w*",
+        }
+        exclusions_text = re.findall(
+            r"\b(?:do not|must not|never|no|excludes?|does not include|out of scope)\b[^.!?]*",
+            " ".join(self.profile.split()),
+        )
+        issue_surfacing = r"\b(?:search|surfac|discover)\w*[^.!?]*known[- ]issues?[^.!?]*"
+        for label in ("Requirements Discovery surfacing", "planning surfacing"):
+            exclusions[label] = issue_surfacing + exclusions[label]
+        missing = [
+            label for label, pattern in exclusions.items()
+            if not any(re.search(pattern, rule) for rule in exclusions_text)
+        ]
+        self.assertFalse(missing, f"Lead missing known-issue exclusions: {', '.join(missing)}")
+
+    def test_reviewer_explicitly_preserves_feature_012_known_issue_exclusions(self):
+        profile = " ".join((ROOT / REVIEWER_PROFILE).read_text(encoding="utf-8").lower().split())
+        scope = re.search(r"for feature 012 story reviews, treat the following as out of scope: ([^.]+)", profile)
+        exclusions = (
+            "known-issue discovery or surfacing in requirements discovery or planning",
+            "automated cross-feature issue discovery",
+            "advanced duplicate detection",
+            "issue lifecycle management",
+            "automatic issue resolution or closure",
+            "bug fixing integration through issue ids",
+            "resolved-issue history or issue-management reporting",
+            "automatic inclusion of known issues in new specifications",
+        )
+        missing = [exclusion for exclusion in exclusions if not scope or exclusion not in scope[1]]
+        self.assertFalse(missing, f"Code Reviewer missing Feature 012 exclusions: {', '.join(missing)}")
+
+    def test_packaged_lead_profile_matches_source(self):
+        self.assertEqual(
+            (ROOT / LEAD_PROFILE).read_bytes(),
+            (ROOT / "src/specfactory/assets" / LEAD_PROFILE).read_bytes(),
+        )
+
+    def test_packaged_engineer_profile_matches_source(self):
+        self.assertEqual(
+            (ROOT / ENGINEER_PROFILE).read_bytes(),
+            (ROOT / "src/specfactory/assets" / ENGINEER_PROFILE).read_bytes(),
+        )
+
+    def test_packaged_verification_profiles_match_source(self):
+        for path in (QA_PROFILE, REVIEWER_PROFILE):
+            with self.subTest(profile=path.name):
+                self.assertEqual(
+                    (ROOT / path).read_bytes(),
+                    (ROOT / "src/specfactory/assets" / path).read_bytes(),
+                )

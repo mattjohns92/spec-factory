@@ -1,12 +1,10 @@
 <!--
 Sync Impact Report
-Version change: 2.0.1 (draft) -> 2.1.0 (draft)
+Version change: 2.3.0 (draft) -> 2.4.0 (draft)
 Modified principles: none
-Added principles: I. Spec Kit Remains the Foundation; II. Product-Owner Authority and
-  Approvals; III. Roles, Delegation and Relevant Expertise; IV. Evidence-Based Quality;
-  V. Security, Provenance and Permissions; VI. Simplicity and Developer Experience;
-  VII. Controlled Self-Improvement; VIII. Traceability, Transparency and Delivery
-Added sections: Mission and Product Constraints; Development Workflow
+Added principles: none
+Modified sections: Development Workflow (require live Factory workflow tests to target test-app/)
+Added sections: none
 Removed sections: none
 Follow-up TODO: obtain explicit product-owner ratification and record its date
 -->
@@ -149,6 +147,15 @@ plan before coding. Bug fixes MUST use the available assessment gate and stay wi
 accepted scope. Idea assessment MUST NOT be treated as implementation authorization. Work
 MUST stop for explicit product-owner input when this constitution requires approval.
 
+Automated readiness preparation is not product-owner acceptance. A quickstart checkpoint
+MUST distinguish readiness from the owner's decision. The factory MUST wait for explicit
+product-owner acceptance at that checkpoint; it MUST NOT record acceptance based on a
+passing check or a readiness report and MUST NOT start the next story on that basis.
+
+Live testing of Spec Factory behavior MUST use the repository-local app in `test-app/` as
+its target. This applies to interactive/manual tests of factory workflows; it does not
+replace unit, integration, or automated feature-specific tests.
+
 ## Governance
 
 This constitution is authoritative for factory development and for factory behavior when
@@ -164,5 +171,5 @@ capability constraint, and PATCH for clarification without changed intent. Compl
 be reviewed for amendments and meaningful work. Exceptions to this constitution MUST be
 explicit, justified, and limited in scope.
 
-**Version**: 2.1.0 | **Ratified**: TODO(RATIFICATION_DATE): awaiting explicit product-owner ratification | **Last Amended**: 2026-11-25
+**Version**: 2.4.0 | **Ratified**: TODO(RATIFICATION_DATE): awaiting explicit product-owner ratification | **Last Amended**: 2026-12-04
 **Status**: Draft for product-owner ratification
