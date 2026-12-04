@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-After plan approval and implementation, use disposable test projects inside the authorized workspace, existing Python test tooling, a supported Spec Kit installation and a native Copilot environment where delegation can actually be observed. Install the official bug extension in a disposable project only when the necessary permission is granted. Do not modify an existing application, commit, publish or release. Preserve unrelated work and clean up only explicitly identified disposable files created for the exercise.
+After plan approval and implementation, use the repository-local app in `test-app/` as the live target, existing Python test tooling, a supported Spec Kit installation and a native Copilot environment where delegation can actually be observed. Do not substitute a disposable project. The current app supports only task-name display; report scenarios it cannot exercise as unverified, and obtain separate approval before adding app behavior. Install the official bug extension only when the necessary permission is granted; installing it into this repository also requires explicit authorization. Do not modify other applications, commit, publish or release. Preserve unrelated work and clean up only explicitly identified artifacts created for the exercise.
 
 ## Focused automated checks
 
