@@ -20,3 +20,21 @@ python test-app\app.py "Write a test"
 The app displays the name unchanged, including leading and trailing spaces.
 An empty or whitespace-only argument, or two or more arguments, produces an
 error without a prompt or any task output.
+
+Pass `--uppercase` to display a valid task name in uppercase. The flag works
+with a positional task or with the existing prompt:
+
+```powershell
+python test-app\app.py --uppercase "Write a test"
+python test-app\app.py --uppercase
+```
+
+Pass `--numbered` to prefix the displayed task with `1. `. The numbering flag
+also works with the prompt and can be combined with `--uppercase` in either
+order:
+
+```powershell
+python test-app\app.py --numbered "Write a test"
+python test-app\app.py --numbered --uppercase "Write a test"
+python test-app\app.py --uppercase --numbered
+```

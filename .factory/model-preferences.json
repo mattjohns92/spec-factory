@@ -7,9 +7,9 @@
     "quality": "Claude Opus 5.5 (copilot)"
   },
   "overrides": {
-    "architect": "gpt-6.2-sol",
-    "engineer": "gpt-6.2-sol",
-    "qa-engineer": "gpt-6.1-terra",
-    "code-reviewer": "claude-sonnet-5.5"
+    "architect": "gpt-6-luna",
+    "engineer": "gpt-6-luna",
+    "qa-engineer": "gpt-6-luna",
+    "code-reviewer": "gpt-6-luna"
   }
 }

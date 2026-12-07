@@ -22,7 +22,8 @@ class TestAppTests(unittest.TestCase):
         result = self.run_app("Write a test\n")
 
         self.assertEqual(result.returncode, 0)
-        self.assertIn("Write a test", result.stdout)
+        self.assertEqual(result.stdout, "Enter a task: Task: Write a test\n")
+        self.assertEqual(result.stderr, "")
 
     def test_displays_entered_task_with_surrounding_spaces(self):
         result = self.run_app("  Write a test  \n")
@@ -30,17 +31,71 @@ class TestAppTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertRegex(result.stdout, r"(?m)Task:   Write a test {2}$")
 
-    def test_empty_input_is_an_error(self):
-        result = self.run_app("   \n")
+    def test_displays_positional_task_in_uppercase(self):
+        result = self.run_app("", "--uppercase", "Write a test")
 
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("task", result.stderr.lower())
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "Task: WRITE A TEST\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_displays_positional_task_with_numbering(self):
+        result = self.run_app("", "--numbered", "Write a test")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "1. Task: Write a test\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_displays_positional_task_with_numbering_and_uppercase_in_either_order(self):
+        for args in (
+            ("--numbered", "--uppercase", "Write a test"),
+            ("--uppercase", "--numbered", "Write a test"),
+            ("Write a test", "--uppercase", "--numbered"),
+        ):
+            with self.subTest(args=args):
+                result = self.run_app("", *args)
+
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "1. Task: WRITE A TEST\n")
+                self.assertEqual(result.stderr, "")
+
+    def test_displays_prompted_task_in_uppercase(self):
+        result = self.run_app("Write a test\n", "--uppercase")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "Enter a task: Task: WRITE A TEST\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_displays_prompted_task_with_numbering(self):
+        result = self.run_app("Write a test\n", "--numbered")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "Enter a task: 1. Task: Write a test\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_displays_prompted_task_with_numbering_and_uppercase(self):
+        result = self.run_app("Write a test\n", "--uppercase", "--numbered")
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "Enter a task: 1. Task: WRITE A TEST\n")
+        self.assertEqual(result.stderr, "")
+
+    def test_empty_input_is_an_error(self):
+        for args in ((), ("--uppercase",), ("--numbered",), ("--numbered", "--uppercase")):
+            with self.subTest(args=args):
+                result = self.run_app("   \n", *args)
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("task", result.stderr.lower())
+                self.assertNotIn("Task: ", result.stdout)
 
     def test_end_of_input_is_an_error(self):
-        result = self.run_app("")
+        for args in ((), ("--uppercase",), ("--numbered",), ("--numbered", "--uppercase")):
+            with self.subTest(args=args):
+                result = self.run_app("", *args)
 
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("task", result.stderr.lower())
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("task", result.stderr.lower())
+                self.assertNotIn("Task: ", result.stdout)
 
     def test_previous_task_is_not_restored(self):
         first = self.run_app("First task\n")
@@ -87,6 +142,10 @@ class TestAppTests(unittest.TestCase):
         for args in (
             ("First task", "Second task"),
             ("First task", "Second task", "Third task"),
+            ("--uppercase", "First task", "Second task"),
+            ("First task", "--uppercase", "Second task"),
+            ("--numbered", "First task", "Second task"),
+            ("First task", "--numbered", "Second task"),
         ):
             with self.subTest(args=args):
                 result = self.run_app("", *args)
