@@ -31,6 +31,7 @@ EXPECTED_MANAGED = (
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
+    ".github/skills/factory-retro/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -397,6 +398,21 @@ class PlanAndClassificationTests(InstallerTestCase):
         self.assertIn("Nothing was written.", output)
         self.assertEqual(path.read_bytes(), b"# my own script\n")
 
+    def test_factory_retro_skill_conflict_preserves_existing_file_and_writes_nothing(self):
+        relative = ".github/skills/factory-retro/SKILL.md"
+        original = b"owner's skill\n"
+        path = self.write_target(relative, original)
+        before = self.tree_hash(self.target)
+
+        code, output = self.run_install(self.target)
+
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"[conflict]  {relative}: different content", output)
+        self.assertIn("Nothing was written.", output)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.tree_hash(self.target), before)
+        self.assertEqual(self.readiness.calls, [])
+
     def test_conflict_means_no_writes_at_all(self):
         self.write_target("scripts/specialist_models.py", b"# my own script\n")
         self.write_target(EXPECTED_MANAGED[0], b"my profile\n")
@@ -500,7 +516,7 @@ class InstallResultTests(InstallerTestCase):
         self.assertNotIn("FACTORY_X", env)
         self.assertNotIn("PYTHONPATH", env)
 
-    def test_managed_file_list_is_exactly_the_nine_assets(self):
+    def test_managed_file_list_is_exactly_the_eleven_assets(self):
         self.assertEqual(tuple(installer.MANAGED_FILES), EXPECTED_MANAGED)
         self.assertEqual(installer.MANIFEST_PATH, MANIFEST)
         for relative in EXPECTED_MANAGED:

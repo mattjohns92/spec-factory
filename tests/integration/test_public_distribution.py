@@ -47,6 +47,7 @@ ASSET_FILES = (
     ".github/agents/qa-engineer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
+    ".github/skills/factory-retro/SKILL.md",
     "scripts/check_factory_readiness.py",
     "scripts/install_factory.py",
     "scripts/specialist_models.py",
@@ -79,6 +80,7 @@ MANAGED = (
     ".github/agents/code-reviewer.agent.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
+    ".github/skills/factory-retro/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -453,6 +455,13 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertIn(b"Copyright (c) 2026 Matt Pocock", wheel_skill)
         self.assertIn(b"Permission is hereby granted, free of charge", wheel_skill)
         self.assertIn(b'THE SOFTWARE IS PROVIDED "AS IS"', wheel_skill)
+
+    def test_factory_retro_skill_is_identical_in_wheel_sdist_and_checkout(self):
+        relative = ".github/skills/factory-retro/SKILL.md"
+        wheel_skill = wheel_bytes()[f"specfactory/assets/{relative}"]
+        sdist_skill = sdist_bytes()[f"{SDIST_PREFIX}src/specfactory/assets/{relative}"]
+        self.assertEqual(wheel_skill, sdist_skill)
+        self.assertEqual(lf(wheel_skill), lf((REPOSITORY_ROOT / relative).read_bytes()))
 
     def test_wheel_record_hashes_match_members(self):
         members = wheel_bytes()

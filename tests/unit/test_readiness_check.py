@@ -117,6 +117,10 @@ class ReadinessCheckTests(unittest.TestCase):
             "---\nname: requirements-discovery\ndescription: Discovery.\n---\nBody\n",
         )
         self.write(
+            ".github/skills/factory-retro/SKILL.md",
+            "---\nname: factory-retro\ndescription: Retrospectives.\n---\nBody\n",
+        )
+        self.write(
             ".github/hooks/factory-policy.json",
             json.dumps(
                 {
@@ -175,6 +179,11 @@ class ReadinessCheckTests(unittest.TestCase):
         self.assert_status("tool-specify", readiness.PASS)
         self.assert_status("speckit-config", readiness.PASS)
         self.assert_status("specialist-profiles", readiness.PASS)
+        self.assertEqual(
+            self.results()["specialist-profiles"].finding,
+            "five specialist profiles and the factory-handoff, factory-retro, and "
+            "requirements-discovery skills are valid",
+        )
 
     def test_workspace_discovery_reports_nested_repositories_and_working_tree_state(self):
         workspace = self.root / "application"
@@ -324,6 +333,20 @@ class ReadinessCheckTests(unittest.TestCase):
         result = self.results()["specialist-profiles"]
         self.assertEqual(result.status, readiness.FAIL)
         self.assertIn("'description'", result.finding)
+
+    def test_factory_retro_skill_is_managed_and_must_have_valid_metadata(self):
+        skill = ".github/skills/factory-retro/SKILL.md"
+        self.assertIn(skill, readiness.MANAGED_FILES)
+
+        (self.root / skill).unlink()
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(f"{skill}: missing", result.finding)
+
+        self.write(skill, "---\nname: factory-retro\n---\nBody\n")
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(f"{skill}: 'description' must be a non-empty string", result.finding)
 
     # specify
     def test_missing_specify_fails(self):
@@ -796,7 +819,7 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 10)
+        self.assertEqual(len(readiness.MANAGED_FILES), 11)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()

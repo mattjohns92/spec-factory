@@ -34,6 +34,25 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.6 Release Notes
+
+- Adds the manually invoked `factory-retro` skill and distributes it through the existing installer, package, and readiness paths.
+- The skill creates evidence-based retrospective reports and must not overwrite an existing report. It uses only session and project evidence available to it; it does not provide hidden session or specialist telemetry access.
+- The owner accepted US-003 with live installation, Copilot discovery/invocation, and report-collision behavior unverified. Automated distribution and installer-conflict tests passed, but they do not establish those runtime behaviors.
+
+### Candidate Verification
+
+- The first `python -m unittest discover -s tests -t .` run found two expectation failures: the refresh workflow still expected ten managed assets after the new skill added an eleventh, and the README assertion expected its version-published wording. The refresh test expectations and README text were corrected.
+- `python -m unittest tests.integration.test_refresh_workflow.RefreshWorkflow.test_eleven_recorded_updates_and_one_new_skill` — **PASS**, 1 test, exit 0.
+- `python -m unittest tests.unit.test_public_package.DistributionMetadataTests.test_release_readme_uses_the_versioned_github_wheel` — **PASS**, 1 test, exit 0.
+- Final `python -m unittest discover -s tests -t .` — **PASS**, 698 tests, `OK (skipped=7)`, exit 0. The expected missing-root diagnostic appeared; individual skip reasons were not printed.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir C:\Users\matt\AppData\Local\Temp\specfactory-v0.2.6-candidate .` — **PASS**.
+- The candidate wheel and sdist matched the tests' explicit archive allowlists (24 wheel files; 25 sdist files). The bundle marker and `factory-retro` skill contents matched between both archives.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents (24 files).
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows x86_64.
+- SHA-256 wheel: `ad4f960be44bf01cd706d9e64864492a5711b528e547f486c1f7265e2e79685d`.
+- SHA-256 sdist: `97d1c436826605cbe7c251fa155dbdde8a9ccb1a0f6a3367aec481d2b4fec675`.
+
 ## v0.2.5 Release Notes
 
 - Adds incremental story-delivery guidance for story-scoped handoffs, per-story guides and checkpoints, QA/review evidence, and known-issue references.

@@ -72,8 +72,8 @@ class RefreshWorkflow(unittest.TestCase):
                             interactive=interactive)
         return code, output.getvalue(), prompts
 
-    def test_ten_recorded_updates_and_one_new_skill(self):
-        self.assertEqual(len(self.assets), 10)
+    def test_eleven_recorded_updates_and_one_new_skill(self):
+        self.assertEqual(len(self.assets), 11)
         old = {path: b"old managed content\n" for path in self.assets}
         self.seed(old)
         new_skill = ".github/skills/fixture-new/SKILL.md"
@@ -81,7 +81,7 @@ class RefreshWorkflow(unittest.TestCase):
         before = snapshot(self.root)
         code, output, prompts = self.run_refresh("n")
         self.assertNotEqual(code, 0)
-        self.assertEqual(output.count("[outdated]"), 10)
+        self.assertEqual(output.count("[outdated]"), 11)
         self.assertIn("[new] " + new_skill, output)
         self.assertEqual(len(prompts), 1)
         self.assertEqual(snapshot(self.root), before)

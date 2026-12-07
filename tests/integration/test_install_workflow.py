@@ -177,6 +177,9 @@ class InstallScenarioTests(WorkflowCase):
         self.assertFalse((repo / ".specify" / "feature.json").exists())
         result = self.install(repo)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        retro_skill = ".github/skills/factory-retro/SKILL.md"
+        self.assertIn(retro_skill, MANAGED)
+        self.assertEqual((repo / retro_skill).read_bytes(), self.source_bytes(retro_skill))
         for relative in MANAGED:
             self.assertEqual((repo / relative).read_bytes(), self.source_bytes(relative))
         self.assertTrue((repo / MANIFEST).is_file())

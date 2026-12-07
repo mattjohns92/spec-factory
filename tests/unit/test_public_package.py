@@ -83,7 +83,7 @@ class BundledAssetTests(unittest.TestCase):
             if first.startswith("."):
                 self.assertEqual(first, ".github")
 
-    def test_only_the_five_profiles_and_two_skills_are_under_github(self):
+    def test_only_the_five_profiles_and_three_skills_are_under_github(self):
         github = sorted(name for name in bundle.BUNDLED_ASSETS if name.startswith(".github/"))
         self.assertEqual(
             github,
@@ -94,6 +94,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
                 ".github/skills/factory-handoff/SKILL.md",
+                ".github/skills/factory-retro/SKILL.md",
                 ".github/skills/requirements-discovery/SKILL.md",
             ],
         )
@@ -170,6 +171,7 @@ class DistributionMetadataTests(unittest.TestCase):
         self.assertEqual(root["scripts"], {"specfactory": "specfactory.cli:main"})
 
     def test_wheel_and_sdist_allowlists_are_explicit_and_complete(self):
+        retro_skill = "src/specfactory/assets/.github/skills/factory-retro/SKILL.md"
         targets = load_pyproject()["tool"]["hatch"]["build"]["targets"]
         self.assertIn(".gitignore", targets["sdist"]["only-include"])
         expected = sorted(
@@ -182,6 +184,7 @@ class DistributionMetadataTests(unittest.TestCase):
             sorted(expected + [".gitignore", "pyproject.toml", "README.md", "build-constraints.txt", "LICENSE"]),
         )
         self.assertEqual(targets["wheel"]["sources"], ["src"])
+        self.assertIn(retro_skill, expected)
         for path in expected:
             with self.subTest(path=path):
                 self.assertTrue((PROJECT_ROOT / path).is_file())
