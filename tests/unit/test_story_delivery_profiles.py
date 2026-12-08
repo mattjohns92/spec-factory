@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LEAD_PROFILE = Path(".github/agents/factory-lead.agent.md")
+ARCHITECT_PROFILE = Path(".github/agents/architect.agent.md")
 ENGINEER_PROFILE = Path(".github/agents/engineer.agent.md")
 QA_PROFILE = Path(".github/agents/qa-engineer.agent.md")
 REVIEWER_PROFILE = Path(".github/agents/code-reviewer.agent.md")
@@ -86,6 +87,207 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             "correction scope",
             "feature-level task list",
             "not an instruction to implement the entire feature",
+        )
+
+    def test_engineer_serious_risk_guidance_matches_in_source_and_package(self):
+        for path in (ENGINEER_PROFILE, Path("src/specfactory/assets") / ENGINEER_PROFILE):
+            with self.subTest(profile=path.as_posix()):
+                self.assert_profile_rules(
+                    path,
+                    r"report serious privacy, safety, financial-integrity, data-loss, security, "
+                    r"or comparable risks prominently",
+                    r"if continuing may be unsafe, pause and escalate to factory lead",
+                    r"escalation does not authorize unrelated changes",
+                )
+
+    def test_lead_derives_and_communicates_scope_from_existing_artifacts(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"derive the authorized work boundary from applicable existing owner requests, "
+            r"spec kit artifacts, story criteria, bug artifacts, and workflow evidence",
+            r"communicate the intended outcome, approved criteria, relevant dependencies and "
+            r"integration areas, and explicit exclusions or deferrals",
+            r"do not require a separate mandatory scope document",
+        )
+
+    def test_lead_uses_one_scope_decision_procedure_across_five_workflows(self):
+        lead = " ".join((ROOT / LEAD_PROFILE).read_text(encoding="utf-8").lower().split())
+        procedure = re.search(
+            r"use the same scope-and-approval procedure for ([^.]+)\.",
+            lead,
+        )
+        self.assertIsNotNone(procedure, "Lead must define one shared scope procedure")
+        for context in (
+            "feature development",
+            "story implementation",
+            "bug fixing",
+            "qa remediation",
+            "code review",
+        ):
+            with self.subTest(context=context):
+                self.assertIn(context, procedure[1])
+        steps = (
+            "first ground",
+            "then identify its evidence, acceptance impact",
+            "assess the minimum necessary remedy",
+            "finally authorize and coordinate",
+        )
+        positions = [lead.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions), "Lead decision procedure must be ordered")
+
+    def test_lead_authorizes_routine_fixes_and_localized_blockers_without_owner_gate(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"ordinary corrections needed to meet approved criteria",
+            r"necessary localized blockers",
+            r"without additional owner approval",
+            r"within existing authority",
+            r"minimum necessary remedy",
+        )
+
+    def test_lead_retains_owner_gates_and_resolves_conflicts_within_authority(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"consequential",
+            r"destructive",
+            r"materially ambiguous",
+            r"materially out.of.scope",
+            r"pause[^.]*owner(?:'s)? decision",
+            r"conflicting scope or approval guidance",
+            r"resolve conflicting scope or approval guidance[^.]*"
+            r"routine in.scope decisions within existing authority",
+        )
+
+    def test_scope_autonomy_preserves_feature_012_story_checkpoints(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"scope autonomy does not waive feature 012 checkpoints",
+            r"owner's explicit authorization requirement for automatic story continuation",
+        )
+
+    def test_qa_and_reviewer_report_evidence_and_impact_without_authorizing_repairs(self):
+        for path in (QA_PROFILE, REVIEWER_PROFILE):
+            with self.subTest(profile=path.name):
+                self.assert_profile_rules(
+                    path,
+                    r"report[^.]*evidence",
+                    r"acceptance impact",
+                    r"origin confidence",
+                    r"to factory lead",
+                    r"do not authorize (?:or assign )?repair",
+                    r"factory lead determines disposition",
+                )
+
+    def test_lead_distinguishes_feature_019_categories_and_decides_from_evidence(self):
+        lead = " ".join((ROOT / LEAD_PROFILE).read_text(encoding="utf-8").lower().split())
+        categories = (
+            "in-scope defect",
+            "necessary blocking dependency",
+            "unrelated pre-existing defect",
+            "optional improvement",
+            "critical risk",
+        )
+        for category in categories:
+            with self.subTest(category=category):
+                self.assertIn(category, lead)
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"supporting evidence[^.]*acceptance impact[^.]*origin confidence"
+            r"[^.]*feature 019[^.]*triage category",
+            r"(?:determine|assess)[^.]*whether[^.]*directly blocks? implementation"
+            r" or meaningful verification",
+            r"(?:unclear[^.]*blocking status|blocking status[^.]*unclear)"
+            r"[^.]*report[^.]*uncertainty",
+            r"missing or inconclusive baseline evidence[^.]*not[^.]*proof"
+            r"[^.]*introduced or pre.existing",
+            r"critical risk[^.]*does not[^.]*authorize[^.]*broader remediation",
+        )
+        triage = self.lead_paragraph("for each finding, keep supporting evidence")
+        positions = [
+            triage.index("supporting evidence"),
+            triage.index("acceptance impact"),
+            triage.index("origin confidence"),
+            triage.index("feature 019"),
+        ]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_lead_feature_012_story_classification_is_separate_from_action_category(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"feature 019[^.]*triage category[^.]*separate from"
+            r"[^.]*feature 012[^.]*origin(?:/| and )story.relationship",
+            r"neither[^.]*classification[^.]*inferred from the other",
+        )
+
+    def test_engineer_acts_on_lead_authorized_acceptance_fixes_and_direct_blockers_only(self):
+        self.assert_profile_rules(
+            ENGINEER_PROFILE,
+            r"lead.authorized[^.]*corrections needed to meet approved criteria",
+            r"directly blocking implementation or meaningful verification",
+            r"minimum remedy[^.]*routine[^.]*localized[^.]*in.scope"
+            r"[^.]*without an additional owner approval",
+            r"do not independently authorize[^.]*unassigned",
+            r"unrelated[^.]*uncertain.origin[^.]*optional improvements",
+        )
+
+    def test_qa_and_reviewer_keep_finding_dimensions_and_feature_012_separate(self):
+        categories = (
+            "in-scope defect",
+            "necessary blocking dependency",
+            "unrelated pre-existing defect",
+            "optional improvement",
+            "critical risk",
+        )
+        for path in (QA_PROFILE, REVIEWER_PROFILE):
+            with self.subTest(profile=path.name):
+                self.assert_profile_rules(
+                    path,
+                    r"supporting evidence",
+                    r"acceptance impact",
+                    r"origin confidence",
+                    r"feature 019[^.]*triage category",
+                    r"feature 012[^.]*origin[^.]*story.relationship",
+                    r"directly blocks? implementation or meaningful verification",
+                    r"(?:unclear[^.]*blocking status|blocking status[^.]*unclear)",
+                    r"limitations",
+                    r"factory lead",
+                )
+                profile = " ".join((ROOT / path).read_text(encoding="utf-8").lower().split())
+                for category in categories:
+                    with self.subTest(profile=path.name, category=category):
+                        self.assertIn(category, profile)
+                self.assert_profile_rules(
+                    path,
+                    r"feature 019[^.]*category[^.]*separate from"
+                    r"[^.]*feature 012[^.]*classification",
+                    r"do not infer[^.]*origin[^.]*impact",
+                    r"uncertain origin[^.]*baseline evidence[^.]*missing or inconclusive",
+                )
+
+    def test_engineer_executes_authorized_routine_corrections_without_new_owner_gate(self):
+        self.assert_profile_rules(
+            ENGINEER_PROFILE,
+            r"lead.authorized routine in.scope corrections",
+            r"necessary localized blockers",
+            r"without an additional owner approval",
+            r"return material[^.]*unassigned work to factory lead",
+        )
+
+    def test_architect_grounds_advice_in_approved_scope_and_returns_concerns(self):
+        self.assert_profile_rules(
+            ARCHITECT_PROFILE,
+            r"approved requirements",
+            r"material feasibility or scope concerns",
+            r"return control to factory lead",
+            r"do not implement code, change requirements, create a parallel task tracker, "
+            r"approve a specification or plan, or authorize scope expansion",
+        )
+
+    def test_engineer_refers_unassigned_findings_to_factory_lead(self):
+        self.assert_profile_rules(
+            ENGINEER_PROFILE,
+            r"when assessing findings, act only on assigned work\. stop and refer material "
+            r"scope changes or unassigned unrelated repairs to factory lead",
         )
 
     def test_engineer_includes_only_minimum_necessary_foundation(self):
@@ -346,16 +548,103 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             r"not a (?:hard|fixed) (?:limit|cap)",
         )
 
-    def test_lead_prefers_existing_registry_and_only_falls_back_when_absent(self):
+    def test_lead_routes_bounded_acceptance_and_verification_corrections(self):
+        correction = self.lead_paragraph(
+            "for a correction required by approved criteria or a direct blocker to implementation "
+            "or meaningful verification"
+        )
+        for requirement in (
+            "same scope-and-approval procedure",
+            "approved requirements",
+            "relevant evidence",
+            "bounded correction objective",
+            "without additional owner approval",
+            "within existing authority",
+            "qa or code review finding",
+            "meaningful verification",
+            "unrelated findings",
+            "disclosed and deferred",
+            "not automatically assigned",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, correction)
+
+    def test_lead_repeats_affected_checks_and_reviews_the_final_change(self):
+        follow_up = self.lead_paragraph("after a correction that affects acceptance or a prior review")
+        for requirement in (
+            "affects acceptance or a prior review",
+            "qa engineer repeat affected checks",
+            "code reviewer review the relevant final change",
+            "before completion is reported",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, follow_up)
+
+    def test_lead_reports_incomplete_verification_and_unrelated_failures_honestly(self):
+        status = self.lead_paragraph("when reporting story completion")
+        for requirement in (
+            "missing required checks",
+            "independent review, handoff, permission, capability, or evidence",
+            "explicitly report the limitation",
+            "not fully verified",
+            "unrelated failure",
+            "they do not automatically block delivery",
+            "prevents meaningful confirmation",
+            "do not report the work as successfully verified",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, status)
+
+    def test_lead_preserves_existing_retry_reassessment_and_checkpoint_rules(self):
+        lead = " ".join((ROOT / LEAD_PROFILE).read_text(encoding="utf-8").lower().split())
+        for requirement in (
+            "existing limit of three automatic cycles per failure category",
+            "fresh unique slug for each retry",
+            "preserve prior reports",
+            "not a hard cap on legitimate corrections",
+            "scope autonomy does not waive feature 012 checkpoints",
+            "owner's explicit authorization requirement for automatic story continuation",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, lead)
+
+    def test_lead_prefers_existing_issue_mechanism_and_only_falls_back_when_absent(self):
         self.assert_profile_rules(
             LEAD_PROFILE,
-            r"(?:record|reuse|use)\b[^.]*suitable existing project[- ]level[^.]*registry",
-            r"affected (?:project )?repository[^.]*docs/known-issues\.md`?[^.]*"
-            r"(?:if|when) (?:none|no suitable (?:project[- ]level )?registry) exists"
-            r"|(?:if|when) (?:none|no suitable (?:project[- ]level )?registry) exists"
-            r"[^.]*affected (?:project )?repository[^.]*docs/known-issues\.md",
+            r"use a suitable existing project[- ]level issue mechanism when available; "
+            r"use the affected repository's established `docs/known-issues\.md` fallback "
+            r"only when no suitable existing project[- ]level issue mechanism is available",
             r"(?:do not|never|must not)[^.]*create[^.]*"
             r"(?:feature[- ]local registry|registry[^.]*feature (?:specification )?director)",
+        )
+
+    def test_lead_preserves_unrelated_issue_evidence_and_exclusion_rationale(self):
+        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        for requirement in (
+            r"observed issue",
+            r"supporting evidence",
+            r"why[^.;]*excluded from current work",
+            r"origin confidence",
+            r"(?:likely )?(?:impact or priority)[^.;]*reasonably assessable",
+        ):
+            with self.subTest(requirement=requirement):
+                self.assertRegex(record, requirement)
+
+    def test_lead_reports_unavailable_existing_issue_mechanisms_without_creating_a_system(self):
+        self.assert_profile_rules(
+            LEAD_PROFILE,
+            r"suitable existing project[- ]level (?:issue mechanism|known-issues registry)",
+            r"affected repository's established `docs/known-issues\.md` fallback only "
+            r"when no suitable existing project[- ]level issue mechanism is available",
+            r"if neither[^.]*suitable existing issue mechanism[^.]*fallback[^.]*"
+            r"can be used[^.]*report the limitation",
+            r"do not silently introduc[^.]*platform[^.]*database[^.]*permanent agent"
+            r"[^.]*separate workflow[^.]*parallel tracker",
+            r"recording (?:a )?(?:finding|issue)[^.]*"
+            r"(?:neither[^.]*blocker[^.]*nor[^.]*authoriz|"
+            r"does not[^.]*blocker[^.]*does not[^.]*authoriz)[^.]*repair",
+            r"ids? only[^.]*story[^.]*qa[^.]*review[^.]*summary[^.]*artifacts[^.]*"
+            r"(?:rather than|without)[^.]*?(?:duplicat|cop(?:y|ying|ies))[^.]*records?",
         )
 
     def test_lead_requires_initial_known_issue_fields_and_repository_identity(self):
@@ -455,6 +744,12 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         self.assertEqual(
             (ROOT / LEAD_PROFILE).read_bytes(),
             (ROOT / "src/specfactory/assets" / LEAD_PROFILE).read_bytes(),
+        )
+
+    def test_packaged_architect_profile_matches_source(self):
+        self.assertEqual(
+            (ROOT / ARCHITECT_PROFILE).read_bytes(),
+            (ROOT / "src/specfactory/assets" / ARCHITECT_PROFILE).read_bytes(),
         )
 
     def test_packaged_engineer_profile_matches_source(self):

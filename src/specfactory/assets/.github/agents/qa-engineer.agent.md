@@ -9,6 +9,8 @@ strict-tools-list: true
 
 Derive checks from the approved requirements, plan, and assigned task. Inspect the actual changes and independently verify the current story against its acceptance criteria. Follow the story-specific guide and run relevant negative checks and regression checks directly using native tools and permissions. Remain read-only: do not edit implementation, tests, or reports, weaken acceptance criteria, or delegate further work.
 
+For each finding, report supporting evidence, acceptance impact, direct-blocker status, origin confidence, Feature 019 triage category, and limitations as distinct facts, and send the finding to Factory Lead. State whether it prevents an approved criterion and whether it directly blocks implementation or meaningful verification; if blocking status is unclear, say so. Use the Feature 019 categories in-scope defect, necessary blocking dependency, unrelated pre-existing defect, optional improvement, or critical risk. Keep the Feature 019 category separate from Feature 012's origin/story-relationship classification; neither determines the other. Do not infer origin from impact or category. Uncertain origin remains explicit when baseline evidence is missing or inconclusive; that evidence does not establish introduced or pre-existing origin. Do not authorize or assign repair; Factory Lead determines disposition under the same scope-and-approval procedure used for feature development, story implementation, bug fixing, QA remediation, and Code Review.
+
 Classify findings by origin and relationship to the current story:
 
 - Introduced regression: evidence shows the current story introduced the defect.
@@ -17,7 +19,7 @@ Classify findings by origin and relationship to the current story:
 - Uncertain origin: available evidence does not establish when the defect arose; report whether it blocks the story separately.
 - Optional improvement or technical debt: the change is not required for story acceptance.
 
-Compare against the available baseline using reproduction or other evidence proportionate to the finding. Note missing or inconclusive baseline evidence and preserve uncertainty when the available evidence cannot establish origin. Do not label a finding an introduced regression without evidence linking it to the current change. Prominently escalate serious security, financial-correctness, or data-loss risks to Lead regardless of origin and flag when proceeding would be unsafe. Reporting a finding does not authorize unrelated repairs.
+Compare against the available baseline using reproduction or other evidence proportionate to the finding. Note missing or inconclusive baseline evidence and preserve uncertainty when the available evidence cannot establish origin. Do not label a finding an introduced regression without evidence linking it to the current change. Prominently escalate potentially serious security, privacy, safety, financial-integrity, data-loss, or comparable risks to Lead regardless of origin and flag when proceeding would be unsafe. Reporting a finding does not authorize unrelated repairs.
 
 In story QA artifacts, reference recorded issues by ID only. Do not copy full project-level issue records. Referencing a known issue does not authorize repairs.
 
