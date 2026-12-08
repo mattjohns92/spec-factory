@@ -53,6 +53,24 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - SHA-256 wheel: `ad4f960be44bf01cd706d9e64864492a5711b528e547f486c1f7265e2e79685d`.
 - SHA-256 sdist: `97d1c436826605cbe7c251fa155dbdde8a9ccb1a0f6a3367aec481d2b4fec675`.
 
+## v0.2.7 Release Notes
+
+- Expands Factory Lead guidance for scope triage, story checkpoints, and reuse of existing known-issue registries without authorizing unrelated repairs.
+- These instructions guide agent behavior but do not provide universal runtime enforcement.
+- Feature 019 US-003 remains incomplete: repeated-correction reassessment was not verified. US-004 was accepted by the owner for publication as-is.
+
+### Candidate Verification
+
+- `python -m unittest discover -s tests -t .` — **PASS**, 719 tests, `OK (skipped=7)`, exit 0. The expected missing-root diagnostic appeared.
+- `python scripts/validate_specialist_profiles.py` — **PASS**, all five managed specialist profiles are valid.
+- `git diff --check` — **PASS**.
+- Offline wheel and sdist build — **PASS**; candidate built in a fresh directory outside the checkout.
+- Candidate archives matched the explicit allowlists (24 wheel files; 25 sdist files), passed denylist checks, and matched the checkout's packaged asset sources.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents (24 files).
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows x86_64.
+- SHA-256 wheel: `0a335fbd4987c67aa90b37edba1ee54b4b48e134e3114b2686c9d9d0ddb4b966`.
+- SHA-256 sdist: `463676ccb16ecffb0edc4c197523afe9cc4d7c9dd5ff41efa6cbfc268b4ce822`.
+
 ## v0.2.5 Release Notes
 
 - Adds incremental story-delivery guidance for story-scoped handoffs, per-story guides and checkpoints, QA/review evidence, and known-issue references.
