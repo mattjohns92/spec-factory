@@ -28,18 +28,20 @@ class BugWorkflowInstructions(unittest.TestCase):
             "official bug extension", "assessment.md", "fix.md", "test.md",
             "Engineer", "QA Engineer", "Code Reviewer", "native Copilot delegation",
         ))
-        self.assert_phrases(ENGINEER, (
-            "official bug assessment", "official fix", "original reproduction",
-            "regression", "unreproduced",
-        ))
+        for path in (ENGINEER, "src/specfactory/assets/" + ENGINEER):
+            self.assert_phrases(path, (
+                "official bug assessment", "official fix", "original reproduction",
+                "regression", "unreproduced",
+            ))
 
     def test_read_only_qa_and_faithful_report(self):
         tools = guidance(QA).split("---", 2)[1]
         self.assertNotIn('"edit"', tools)
-        self.assert_phrases(QA, (
-            "official bug-test", "do not write", "verdict", "commands", "limitations",
-            "original reproduction", "implementation state",
-        ))
+        for path in (QA, "src/specfactory/assets/" + QA):
+            self.assert_phrases(path, (
+                "official bug-test", "do not write", "verdict", "commands", "limitations",
+                "original reproduction", "implementation state",
+            ))
         self.assert_phrases(LEAD, (
             "Lead writes", "official-format `test.md`", "QA's actual", "verifier",
             "report writer", "missing or inconsistent evidence", "partial",
@@ -154,13 +156,17 @@ class BugWorkflowInstructions(unittest.TestCase):
                 with self.subTest(path=path, phrase=phrase):
                     self.assertTrue(phrase in text, f"{path}: {phrase}")
 
-    def test_source_bundle_parity(self):
-        for path in (LEAD, ENGINEER, QA, HANDOFF):
+    def test_packaged_roles_inherit_policy_and_shared_skill_matches_source(self):
+        for path in (LEAD, ENGINEER, QA):
             with self.subTest(path=path):
-                self.assertEqual(
-                    (ROOT / path).read_bytes(),
-                    (ROOT / "src/specfactory/assets" / path).read_bytes(),
+                self.assertIn(
+                    "Follow the shared Factory policy inherited through project instructions.",
+                    guidance("src/specfactory/assets/" + path),
                 )
+        self.assertEqual(
+            (ROOT / "src/specfactory/assets" / HANDOFF).read_bytes(),
+            (ROOT / "factory-source/shared/skills/factory-handoff/SKILL.md").read_bytes(),
+        )
 
 
 if __name__ == "__main__":

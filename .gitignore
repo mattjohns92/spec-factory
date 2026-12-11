@@ -6,3 +6,4 @@ __pycache__/
 /.test-workspaces
 .venv/
 venv/
+/test-app

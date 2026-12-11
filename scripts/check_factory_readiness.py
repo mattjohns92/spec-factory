@@ -39,7 +39,7 @@ SPECKIT_FILES = (
 MANIFEST_PATH = ".github/software-factory/install-manifest.json"
 PREFERENCES_PATH = ".factory/model-preferences.json"
 WORKSPACE_MANIFEST_PATH = ".factory/workspace.json"
-MANAGED_FILES = (
+LEGACY_COPILOT_FILES = (
     ".github/agents/factory-lead.agent.md",
     ".github/agents/architect.agent.md",
     ".github/agents/engineer.agent.md",
@@ -52,6 +52,37 @@ MANAGED_FILES = (
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
 )
+COMMON_MANAGED_FILES = (
+    "scripts/specialist_models.py",
+    "scripts/validate_specialist_profiles.py",
+    "scripts/check_factory_readiness.py",
+)
+COPILOT_FILES = (
+    ".github/agents/factory-lead.agent.md",
+    ".github/agents/architect.agent.md",
+    ".github/agents/engineer.agent.md",
+    ".github/agents/qa-engineer.agent.md",
+    ".github/agents/code-reviewer.agent.md",
+    ".github/instructions/software-factory.instructions.md",
+    ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
+    ".github/skills/factory-retro/SKILL.md",
+)
+CLAUDE_FILES = (
+    ".claude/agents/factory-lead.md",
+    ".claude/agents/architect.md",
+    ".claude/agents/engineer.md",
+    ".claude/agents/qa-engineer.md",
+    ".claude/agents/code-reviewer.md",
+    ".claude/rules/software-factory.md",
+    ".claude/skills/factory-handoff/SKILL.md",
+    ".claude/skills/requirements-discovery/SKILL.md",
+    ".claude/skills/factory-retro/SKILL.md",
+)
+MANAGED_FILES = tuple(dict.fromkeys(
+    (*COMMON_MANAGED_FILES, *COPILOT_FILES, *CLAUDE_FILES)
+))
+PROVIDER_FILES = {"copilot": COPILOT_FILES, "claude": CLAUDE_FILES}
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -60,12 +91,13 @@ def fingerprint(data):
 
 
 class CheckResult:
-    def __init__(self, id, status, finding, expected=None, next_step=None):
+    def __init__(self, id, status, finding, expected=None, next_step=None, active_integration=None):
         self.id = id
         self.status = status
         self.finding = finding
         self.expected = expected
         self.next_step = next_step
+        self.active_integration = active_integration
 
 
 def default_runner(arguments, cwd, timeout):
@@ -372,8 +404,9 @@ def check_copilot(which, installed=False):
     )
 
 
-def _speckit_findings(root, runner, specify_executable, require_pointer=True):
+def _speckit_findings(root, runner, specify_executable, require_pointer=True, provider_mode=None):
     findings = []
+    active_integration = None
     for relative in SPECKIT_FILES:
         if not _is_file(root / relative):
             findings.append(f"{relative}: missing")
@@ -399,29 +432,40 @@ def _speckit_findings(root, runner, specify_executable, require_pointer=True):
 
     if specify_executable is None:
         findings.append("specify integration status: not queried (specify unavailable)")
-        return findings
+        return findings, active_integration
     completed, error = _query(
         runner, [specify_executable, "integration", "status", "--json"], root
     )
     if error:
         findings.append(f"specify integration status --json {error}")
-        return findings
+        return findings, active_integration
     try:
         status = json.loads(completed.stdout)
     except (ValueError, TypeError):
         status = None
     if not isinstance(status, dict):
         findings.append("specify integration status: output is not a valid JSON object")
-        return findings
+        return findings, active_integration
     if status.get("status") != "ok":
         findings.append("specify integration status: status is not ok")
     installed = status.get("installed_integrations")
+    active_integration = status.get("default_integration")
     if (
-        status.get("default_integration") != "copilot"
+        active_integration not in ("copilot", "claude")
         or not isinstance(installed, list)
-        or "copilot" not in installed
+        or active_integration not in installed
     ):
-        findings.append("specify integration status: Copilot integration is not registered")
+        findings.append("specify integration status: active Copilot or Claude integration is not registered")
+    elif provider_mode == "copilot" and active_integration != "copilot":
+        findings.append(
+            f"requested Copilot Factory assets do not match active Spec Kit integration "
+            f"{active_integration}; use `specify integration switch copilot` and retry"
+        )
+    elif provider_mode == "claude" and active_integration != "claude":
+        findings.append(
+            f"requested Claude Factory assets do not match active Spec Kit integration "
+            f"{active_integration}; use `specify integration switch claude` and retry"
+        )
     for key in (
         "missing_managed_files",
         "modified_managed_files",
@@ -433,22 +477,72 @@ def _speckit_findings(root, runner, specify_executable, require_pointer=True):
             findings.append(f"specify integration status: {key} is not the integer 0")
     if status.get("findings") != []:
         findings.append("specify integration status: reports managed-file findings")
-    return findings
+    return findings, active_integration
 
 
-def check_speckit(root, runner, specify_executable, require_pointer=True):
-    findings = _speckit_findings(root, runner, specify_executable, require_pointer)
+def check_speckit(root, runner, specify_executable, require_pointer=True, provider_mode=None):
+    findings, active_integration = _speckit_findings(
+        root, runner, specify_executable, require_pointer, provider_mode
+    )
     if findings:
         return CheckResult(
             "speckit-config", FAIL, "; ".join(findings),
-            "Spec Kit memory, templates, feature pointer, workflow and Copilot integration intact",
+            "Spec Kit memory, templates, feature pointer, workflow and one supported provider integration intact",
             "restore the listed items (for example with specify integration commands)",
+            active_integration,
         )
-    return CheckResult("speckit-config", PASS, "Spec Kit configuration is intact")
+    return CheckResult(
+        "speckit-config", PASS,
+        f"Spec Kit configuration is intact; active integration: {active_integration}",
+        active_integration=active_integration,
+    )
 
 
-def check_profiles(root):
-    expected = "five valid specialist profiles and the factory-handoff, factory-retro, and requirements-discovery skills"
+def _manifest_providers(files):
+    paths = set(files)
+    if not set(COMMON_MANAGED_FILES).issubset(paths):
+        return (), "shared Factory support files are incomplete"
+    providers = []
+    legacy_copilot = set(LEGACY_COPILOT_FILES) - set(COMMON_MANAGED_FILES)
+    for provider, group in PROVIDER_FILES.items():
+        group_paths = set(group)
+        if provider == "copilot":
+            has_legacy = legacy_copilot.issubset(paths)
+            has_current = group_paths.issubset(paths)
+            has_new_only = bool((group_paths - legacy_copilot) & paths)
+            if has_current or (has_legacy and not has_new_only):
+                providers.append(provider)
+            elif (group_paths & paths) or has_legacy:
+                return (), f"{provider} Factory asset group is incomplete"
+        elif group_paths.issubset(paths):
+            providers.append(provider)
+        elif group_paths & paths:
+            return (), f"{provider} Factory asset group is incomplete"
+    if not providers:
+        return (), "no complete Factory provider asset group is recorded"
+    return tuple(providers), None
+
+
+def _manifest_files(root):
+    try:
+        manifest = json.loads((root / MANIFEST_PATH).read_text(encoding="utf-8"),
+                              object_pairs_hook=_unique_manifest_pairs)
+    except (OSError, UnicodeError, ValueError):
+        return None
+    return manifest.get("files") if isinstance(manifest, dict) else None
+
+
+def installed_factory_providers(root):
+    files = _manifest_files(Path(root))
+    if not isinstance(files, dict):
+        return ()
+    providers, problem = _manifest_providers(files)
+    return () if problem else providers
+
+
+def check_profiles(root, providers=None):
+    providers = tuple(providers or installed_factory_providers(root) or ("copilot",))
+    expected = "valid native profiles, shared instructions, and Factory skills for " + ", ".join(providers)
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         try:
@@ -458,9 +552,19 @@ def check_profiles(root):
     except Exception as error:  # broken validator module
         return _validator_broken(expected, error)
     try:
-        return _profile_result(root, validator, expected)
-    except AttributeError as error:
+        findings = list(validator.validate_profiles(root, providers=providers))
+    except (AttributeError, TypeError) as error:
         return _validator_broken(expected, error)
+    if findings:
+        return CheckResult(
+            "specialist-profiles", FAIL, "; ".join(findings), expected,
+            "fix the listed profile or skill files",
+        )
+    return CheckResult(
+        "specialist-profiles", PASS,
+        "native profiles, shared instructions, and Factory skills are valid for "
+        + ", ".join(providers),
+    )
 
 
 def _validator_broken(expected, error):
@@ -469,42 +573,6 @@ def _validator_broken(expected, error):
         "scripts/validate_specialist_profiles.py is missing, broken, or lacks the expected "
         f"interface ({type(error).__name__}: {error}); profiles were not validated",
         expected, "restore or repair scripts/validate_specialist_profiles.py",
-    )
-
-
-def _profile_result(root, validator, expected):
-    findings = list(validator.validate_profiles(root))
-    for skill in (
-        ".github/skills/factory-handoff/SKILL.md",
-        ".github/skills/requirements-discovery/SKILL.md",
-        ".github/skills/factory-retro/SKILL.md",
-    ):
-        skill_path = root / skill
-        if not _is_file(skill_path):
-            findings.append(f"{skill}: missing")
-        else:
-            sink = []
-            try:
-                metadata = validator._frontmatter(
-                    skill_path.read_text(encoding="utf-8"), skill, sink
-                )
-            except (OSError, UnicodeError):
-                metadata = None
-                sink.append(f"{skill}: unable to read")
-            findings.extend(sink)
-            if metadata is not None:
-                for field in ("name", "description"):
-                    value = metadata.get(field)
-                    if not isinstance(value, str) or not value.strip():
-                        findings.append(f"{skill}: '{field}' must be a non-empty string")
-    if findings:
-        return CheckResult(
-            "specialist-profiles", FAIL, "; ".join(findings), expected,
-            "fix the listed profile or skill files",
-        )
-    return CheckResult(
-        "specialist-profiles", PASS,
-        "five specialist profiles and the factory-handoff, factory-retro, and requirements-discovery skills are valid",
     )
 
 
@@ -545,9 +613,9 @@ def _unique_manifest_pairs(pairs):
 
 def check_install_manifest(root, runner):
     workspace_mode = os.path.lexists(root / WORKSPACE_MANIFEST_PATH)
-    expected_files = set(MANAGED_FILES)
+    known_files = set(MANAGED_FILES)
     if workspace_mode:
-        expected_files.add(WORKSPACE_MANIFEST_PATH)
+        known_files.add(WORKSPACE_MANIFEST_PATH)
     expected = "an intact install manifest and unmodified managed files"
     if workspace_mode:
         expected += " with an intact workspace repository index"
@@ -567,17 +635,24 @@ def check_install_manifest(root, runner):
         or not isinstance(files, dict)
         or not isinstance(revision, str)
         or not revision.strip()
-        or not expected_files.issubset(files)
         or any(
             not _valid_manifest_path(path)
             or not isinstance(value, str) or not _FINGERPRINT_PATTERN.fullmatch(value)
             for path, value in files.items()
         )
         or len({path.casefold() for path in files}) != len(files)
+        or not set(files).issubset(known_files)
     ):
         return CheckResult(
             "install-manifest", FAIL, f"{MANIFEST_PATH}: not a valid install manifest", expected,
             "restore the manifest or re-run the installer",
+        )
+    providers, provider_problem = _manifest_providers(files)
+    if provider_problem:
+        return CheckResult(
+            "install-manifest", FAIL,
+            f"{MANIFEST_PATH}: not a valid install manifest ({provider_problem})", expected,
+            "restore a complete supported provider asset group, then re-run readiness",
         )
 
     problems = [
@@ -609,10 +684,12 @@ def check_install_manifest(root, runner):
             "install-manifest", FAIL, "; ".join(problems + ([ignore_problem] if ignore_problem else [])),
             expected, "; ".join(steps),
         )
-    retained = len(set(files) - expected_files)
+    provider_names = " and ".join(provider.title() for provider in providers)
     if revision == "mixed":
-        finding = f"installed fingerprints match, including {retained} retained record(s); source revisions are mixed"
-        next_step = "inspect the mixed installation and retained records before assuming all files are current"
+        finding = (
+            f"Factory providers installed: {provider_names}; fingerprints match, but source revisions are mixed"
+        )
+        next_step = "inspect the mixed installation before assuming all files are current"
         if ignore_problem:
             finding += f"; {ignore_problem}"
             next_step += "; re-run the installer to add the local exclude"
@@ -627,10 +704,10 @@ def check_install_manifest(root, runner):
     return CheckResult(
         "install-manifest", PASS,
         (
-            f"{len(MANAGED_FILES)} managed files and workspace repository index match the install manifest"
+            f"Factory providers installed: {provider_names}; {len(files) - int(workspace_mode)} managed files and workspace repository index match the install manifest"
             if workspace_mode else
-            f"{len(MANAGED_FILES)} managed files match the install manifest; {PREFERENCES_PATH} is ignored"
-        ) + (f"; {retained} retained record(s) match" if retained else ""),
+            f"Factory providers installed: {provider_names}; {len(files)} managed files match the install manifest; {PREFERENCES_PATH} is ignored"
+        ),
     )
 
 

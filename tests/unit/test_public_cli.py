@@ -23,7 +23,7 @@ from specfactory import bundle, cli  # noqa: E402
 
 READINESS = bundle.load_script("check_factory_readiness")
 SPEC_KIT_FILES = READINESS.SPECKIT_FILES
-MANAGED = READINESS.MANAGED_FILES
+MANAGED = tuple((*READINESS.COPILOT_FILES, *READINESS.COMMON_MANAGED_FILES))
 MANIFEST = READINESS.MANIFEST_PATH
 PREFERENCES = READINESS.PREFERENCES_PATH
 DRY_PLAN = "PLAN-SENTINEL: 9 create, 0 unchanged, 0 conflict\nDRY RUN: nothing was changed."
@@ -38,7 +38,8 @@ REAL_NOT_READY = "Installed 10 file(s).\nInstalled readiness check:\n[FAIL] inte
 class World:
     """A fake machine and project: tools on PATH, Spec Kit state, and a chronological event log."""
 
-    def __init__(self, target, *, specify=True, spec_kit="ok", uv=True, python=True):
+    def __init__(self, target, *, specify=True, spec_kit="ok", uv=True, python=True,
+                 integration="copilot"):
         self.target = str(target)
         self.tools = {"git": "/bin/git"}
         if specify:
@@ -48,6 +49,7 @@ class World:
         if python:
             self.tools["python"] = "/bin/python"
         self.python_version = "Python 3.11.0"
+        self.active_integration = integration
         self.toplevel = self.target
         self.events = []
         self.output = io.StringIO()
@@ -85,8 +87,8 @@ class World:
             if not self.integration_ok:
                 return done(arguments, 1, "", "no integration")
             document = {
-                "status": "ok", "default_integration": "copilot",
-                "installed_integrations": ["copilot"], "missing_managed_files": 0,
+                "status": "ok", "default_integration": self.active_integration,
+                "installed_integrations": [self.active_integration], "missing_managed_files": 0,
                 "modified_managed_files": 0, "invalid_manifest_paths": 0,
                 "unchecked_manifests": 0, "findings": [],
             }
@@ -184,7 +186,7 @@ class ParsingAndTargetTests(PublicCliCase):
     def test_bad_arguments_exit_2_without_any_action(self):
         import contextlib
 
-        for argv in ([], ["factory"], ["init", "--force"]):
+        for argv in ([], ["factory"], ["init", "--force"], ["init", "--provider", "invalid"]):
             world = self.world()
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
                 code = self.run_cli(world, *argv)
@@ -197,6 +199,7 @@ class ParsingAndTargetTests(PublicCliCase):
         self.assertIn(f"Target: {self.target}", self.text(world))
         arguments = world.engine_runs(dry=True)[0][1]
         self.assertEqual(arguments[arguments.index("--target") + 1], str(self.target))
+        self.assertEqual(arguments[arguments.index("--provider") + 1], "copilot")
 
     def test_explicit_target_is_used_instead_of_the_current_directory(self):
         world = self.world()
@@ -212,6 +215,53 @@ class ParsingAndTargetTests(PublicCliCase):
         self.assertEqual(code, 2)
         self.assertEqual(world.events, [])
         self.assertIn("existing directory", self.text(world))
+
+    def test_provider_selection_defaults_to_copilot_and_forwards_explicit_mode(self):
+        world = self.world(integration="claude")
+        code = self.run_cli(world, "init", "--provider", "claude", "--dry-run")
+
+        self.assertEqual(code, 0)
+        arguments = world.engine_runs(dry=True)[0][1]
+        self.assertEqual(arguments[arguments.index("--provider") + 1], "claude")
+        self.assertIn("Active Spec Kit integration:", self.text(world))
+
+    def test_provider_mismatch_is_refused_before_any_installer_or_setup_action(self):
+        world = self.world(integration="copilot")
+        code = self.run_cli(world, "init", "--provider", "claude", "--dry-run")
+
+        self.assertEqual(code, 2)
+        self.assertIn("do not match active Spec Kit integration copilot", self.text(world))
+        self.assertIn("specify integration switch claude", self.text(world))
+        self.assertEqual(world.commands("script"), [])
+        self.assertEqual(world.commands("setup"), [])
+
+    def test_both_mode_accepts_one_active_supported_integration(self):
+        world = self.world(integration="claude")
+        code = self.run_cli(world, "init", "--provider", "both", "--dry-run")
+
+        self.assertEqual(code, 0)
+        self.assertIn("Active Spec Kit integration:", self.text(world))
+        self.assertEqual(
+            world.engine_runs(dry=True)[0][1][world.engine_runs(dry=True)[0][1].index("--provider") + 1],
+            "both",
+        )
+
+    def test_factory_install_never_switches_spec_kit_or_passes_force(self):
+        for provider, integration in (("copilot", "copilot"), ("claude", "claude"), ("both", "copilot")):
+            with self.subTest(provider=provider):
+                world = self.world(integration=integration)
+                code = self.run_cli(world, "init", "--provider", provider, answers=["y"])
+
+                self.assertEqual(code, 0)
+                commands = [
+                    event[1]
+                    for event in world.events
+                    if event[0] in ("query", "setup", "script")
+                ]
+                self.assertFalse(any("--force" in command for command in commands))
+                self.assertFalse(
+                    any(command[1:3] == ["integration", "switch"] for command in commands)
+                )
 
     def test_a_subdirectory_of_a_repository_is_refused_naming_the_root(self):
         world = self.world()
@@ -250,6 +300,15 @@ class ParsingAndTargetTests(PublicCliCase):
 
 
 class WorkspaceCliTests(PublicCliCase):
+    def test_workspace_rejects_claude_and_both_before_inspection_or_writes(self):
+        for provider in ("claude", "both"):
+            world = self.world()
+            with self.subTest(provider=provider):
+                code = self.run_cli(world, "init", "--workspace", "--provider", provider)
+                self.assertEqual(code, 2)
+                self.assertIn("workspace installation supports only", self.text(world))
+                self.assertEqual(world.events, [])
+
     def test_missing_workspace_spec_kit_gives_manual_root_setup_instructions(self):
         world = self.world(spec_kit="none")
         repositories = [
@@ -411,7 +470,7 @@ class PreviewAndConsentTests(PublicCliCase):
             "NOT FOUND on PATH; optional for installed-project readiness",
             text,
         )
-        self.assertIn("Spec Kit + Copilot integration: [PASS]", text)
+        self.assertIn("Active Spec Kit integration: [PASS]", text)
         self.assertIn("uv: not found", text)
         self.assertIn("older than 3.11", text)
 

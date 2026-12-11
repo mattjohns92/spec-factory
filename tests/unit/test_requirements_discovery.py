@@ -5,9 +5,20 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / ".github/skills/requirements-discovery/SKILL.md"
+SKILL = ROOT / "factory-source/shared/skills/requirements-discovery/SKILL.md"
 LEAD = ROOT / ".github/agents/factory-lead.agent.md"
-HANDOFF = ROOT / ".github/skills/factory-handoff/SKILL.md"
+HANDOFF = ROOT / "factory-source/shared/skills/factory-handoff/SKILL.md"
+SHARED_HANDOFFS = (
+    HANDOFF,
+    ROOT / "src/specfactory/assets/.github/skills/factory-handoff/SKILL.md",
+    ROOT / "src/specfactory/assets/.claude/skills/factory-handoff/SKILL.md",
+)
+SHARED_POLICY = ROOT / "factory-source/shared/factory-policy.md"
+SHARED_POLICIES = (
+    SHARED_POLICY,
+    ROOT / "src/specfactory/assets/.github/instructions/software-factory.instructions.md",
+    ROOT / "src/specfactory/assets/.claude/rules/software-factory.md",
+)
 MIT_NOTICE = """MIT License
 
 Copyright (c) 2026 Matt Pocock
@@ -52,7 +63,7 @@ class DiscoveryGuidanceTests(unittest.TestCase):
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
-        for path in (LEAD, HANDOFF):
+        for path in SHARED_HANDOFFS:
             guidance = path.read_text(encoding="utf-8")
             self.assertIn("exclusions", guidance)
             self.assertIn("optional", guidance)
@@ -73,7 +84,7 @@ class DiscoveryGuidanceTests(unittest.TestCase):
         ):
             with self.subTest(path=SKILL, phrase=phrase):
                 self.assertIn(phrase, skill)
-        for path in (LEAD, HANDOFF):
+        for path in SHARED_HANDOFFS:
             guidance = path.read_text(encoding="utf-8")
             for phrase in (
                 "decision provenance", "each optional recommendation requires explicit owner acceptance",
@@ -85,15 +96,47 @@ class DiscoveryGuidanceTests(unittest.TestCase):
                 with self.subTest(path=path, phrase=phrase):
                     self.assertIn(phrase, guidance.lower())
 
+    def test_shared_policy_safeguards_are_present_in_provider_rules(self):
+        for path in SHARED_POLICIES:
+            policy = " ".join(path.read_text(encoding="utf-8").split())
+            for phrase in (
+                "Factory Lead may assign routine, in-scope corrections required by approved criteria or directly "
+                "blocking implementation or meaningful verification without additional owner approval.",
+                "Engineers may implement only those authorized, bounded corrections and must refer material, "
+                "out-of-scope, or unassigned work to Factory Lead.",
+                "Consequential, materially ambiguous, or out-of-scope changes still require explicit owner approval.",
+                "Report serious privacy, safety, financial-integrity, data-loss, security, or comparable risks "
+                "prominently.",
+            ):
+                with self.subTest(path=path, phrase=phrase):
+                    self.assertIn(phrase, policy)
+
     def test_guidance_matches_bundled_copies(self):
-        for path in (SKILL, LEAD, HANDOFF):
-            with self.subTest(path=path):
-                bundled = ROOT / "src/specfactory/assets" / path.relative_to(ROOT)
-                self.assertEqual(path.read_bytes(), bundled.read_bytes())
+        for source, paths in (
+            (
+                SKILL,
+                (
+                    ROOT / "src/specfactory/assets/.github/skills/requirements-discovery/SKILL.md",
+                    ROOT / "src/specfactory/assets/.claude/skills/requirements-discovery/SKILL.md",
+                ),
+            ),
+            (
+                HANDOFF,
+                (
+                    ROOT / "src/specfactory/assets/.github/skills/factory-handoff/SKILL.md",
+                    ROOT / "src/specfactory/assets/.claude/skills/factory-handoff/SKILL.md",
+                ),
+            ),
+        ):
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertEqual(source.read_bytes(), path.read_bytes())
+        lead = (ROOT / "src/specfactory/assets" / LEAD.relative_to(ROOT)).read_text(encoding="utf-8")
+        self.assertIn("Follow the shared Factory policy inherited through project instructions.", lead)
 
     def test_measurable_outcomes_do_not_invent_targets(self):
         # A CSV spec must not turn an unapproved row count and time into a criterion.
-        for path in (SKILL, LEAD, HANDOFF):
+        for path in (SKILL, *SHARED_HANDOFFS):
             guidance = path.read_text(encoding="utf-8")
             for phrase in (
                 "derive measurable functional outcomes from confirmed scope",
@@ -107,7 +150,7 @@ class DiscoveryGuidanceTests(unittest.TestCase):
                     self.assertIn(phrase, guidance)
 
     def test_exclusions_and_owner_intended_deferrals_are_distinct(self):
-        for path in (LEAD, SKILL, HANDOFF):
+        for path in (SKILL, *SHARED_HANDOFFS):
             guidance = path.read_text(encoding="utf-8")
             for phrase in (
                 "Classify excluded or declined ideas as excluded, not also deferred.",
@@ -157,7 +200,7 @@ class DiscoveryGuidanceTests(unittest.TestCase):
         self.assertIn("After discovery, obtain explicit owner confirmation of the eight-category scope summary", lead)
 
     def test_owner_decision_and_lightweight_continuation(self):
-        for path in (LEAD, SKILL, HANDOFF):
+        for path in (SKILL, *SHARED_HANDOFFS):
             guidance = path.read_text(encoding="utf-8")
             for phrase in (
                 "Never treat silence as owner acceptance or execute work dependent on an unanswered material decision; wait for the owner's answer.",
@@ -166,8 +209,10 @@ class DiscoveryGuidanceTests(unittest.TestCase):
             ):
                 with self.subTest(path=path, phrase=phrase):
                     self.assertIn(phrase, guidance)
-        handoff = HANDOFF.read_text(encoding="utf-8")
-        self.assertIn("The owner approves the feature specification and plan before implementation", handoff)
+        for path in SHARED_HANDOFFS:
+            with self.subTest(path=path):
+                handoff = path.read_text(encoding="utf-8")
+                self.assertIn("The owner approves the feature specification and plan before implementation", handoff)
 
     def test_pinned_provenance_and_complete_notice(self):
         text = SKILL.read_text(encoding="utf-8")

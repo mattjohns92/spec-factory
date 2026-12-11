@@ -29,7 +29,7 @@ class RefreshWorkflow(unittest.TestCase):
         self.root = Path(os.path.realpath(self.tmp.name))
         self.installer = bundle.load_script("install_factory")
         self.readiness = bundle.load_script("check_factory_readiness")
-        self.assets = self.installer._read_source_files()
+        self.assets = self.installer._read_source_files("both")
         self.manifest = self.readiness.MANIFEST_PATH
         self.git(self.root, "init", "-q")
 
@@ -72,24 +72,25 @@ class RefreshWorkflow(unittest.TestCase):
                             interactive=interactive)
         return code, output.getvalue(), prompts
 
-    def test_eleven_recorded_updates_and_one_new_skill(self):
-        self.assertEqual(len(self.assets), 11)
-        old = {path: b"old managed content\n" for path in self.assets}
+    def test_recorded_updates_ignore_uninstalled_assets(self):
+        packaged = dict(self.assets)
+        old = {path: b"old managed content\n" for path in packaged}
         self.seed(old)
         new_skill = ".github/skills/fixture-new/SKILL.md"
         self.assets[new_skill] = b"---\nname: fixture\n---\n"
         before = snapshot(self.root)
         code, output, prompts = self.run_refresh("n")
         self.assertNotEqual(code, 0)
-        self.assertEqual(output.count("[outdated]"), 11)
-        self.assertIn("[new] " + new_skill, output)
+        self.assertEqual(output.count("[outdated]"), len(old))
+        self.assertNotIn(new_skill, output)
         self.assertEqual(len(prompts), 1)
         self.assertEqual(snapshot(self.root), before)
         code, output, prompts = self.run_refresh("y")
         self.assertEqual(code, 0, output)
         self.assertEqual(len(prompts), 1)
-        for path, data in self.assets.items():
+        for path, data in packaged.items():
             self.assertEqual((self.root / path).read_bytes(), data)
+        self.assertFalse((self.root / new_skill).exists())
         self.assertIn("Backup", output)
         backups = list((self.root / ".factory/refresh-backups").glob("*"))
         self.assertEqual(len(backups), 1)
@@ -97,7 +98,33 @@ class RefreshWorkflow(unittest.TestCase):
             self.assertEqual((backups[0] / path).read_bytes(), data)
         self.assertEqual((backups[0] / self.manifest).read_bytes(), before[self.manifest])
         manifest = json.loads((self.root / self.manifest).read_text())
-        self.assertEqual(manifest["files"], {p: self.readiness.fingerprint(d) for p, d in self.assets.items()})
+        self.assertEqual(manifest["files"], {p: self.readiness.fingerprint(d) for p, d in packaged.items()})
+
+    def test_refresh_updates_only_recorded_providers_and_preserves_history_and_customization(self):
+        copilot = self.installer._read_source_files("copilot")
+        claude = self.installer._read_source_files("claude")
+        historical = "scripts/formerly-managed.py"
+        old = {path: b"old managed content\n" for path in copilot}
+        old[historical] = b"retired asset\n"
+        self.seed(old)
+
+        code, output, _ = self.run_refresh("y")
+        self.assertEqual(code, 0, output)
+        for path, data in copilot.items():
+            self.assertEqual((self.root / path).read_bytes(), data)
+        claude_assets = {path for path in claude if path.startswith(".claude/")}
+        self.assertFalse(any((self.root / path).exists() for path in claude_assets))
+        manifest = json.loads((self.root / self.manifest).read_text())
+        self.assertEqual(manifest["files"][historical], self.readiness.fingerprint(old[historical]))
+        self.assertFalse(claude_assets.intersection(manifest["files"]))
+
+        customized = next(iter(claude_assets))
+        self.put(customized, b"owner customization\n")
+        before = snapshot(self.root)
+        code, output, _ = self.run_refresh("y")
+        self.assertNotEqual(code, 0)
+        self.assertIn("[unknown] " + customized, output)
+        self.assertEqual(snapshot(self.root), before)
 
     def test_fresh_repeat_and_unknown(self):
         with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
@@ -267,7 +294,9 @@ class RefreshWorkflow(unittest.TestCase):
         self.assertEqual(document["files"][customized], self.readiness.fingerprint(self.assets[customized]))
 
     def test_retained_history_and_customization_are_truthful_in_installed_readiness(self):
-        historical = "scripts/formerly-managed.py"
+        historical = ".github/skills/factory-retro/SKILL.md"
+        self.assertIn(historical, self.assets)
+        self.assets.pop(historical)
         old = {path: b"old\n" for path in self.assets}
         old[historical] = b"historical\n"
         self.seed(old)
@@ -281,7 +310,7 @@ class RefreshWorkflow(unittest.TestCase):
         runner = lambda args, **kwargs: subprocess.CompletedProcess(args, 0, "", "")
         result = installed["check_install_manifest"](self.root, runner)
         self.assertEqual(result.status, installed["NOT_VERIFIED"])
-        self.assertIn("retained", result.finding.lower())
+        self.assertIn("mixed", result.finding.lower())
         customized, outdated = list(self.assets)[:2]
         self.put(customized, b"personal edit\n")
         self.put(outdated, b"another older version\n")

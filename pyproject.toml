@@ -12,8 +12,8 @@ build-backend = "hatchling.build"
 [project]
 # GitHub Release distribution; PyPI registration is not required.
 name = "specfactory"
-version = "0.2.7"
-description = "Guided installer for the interactive Software Factory (Spec Kit and VS Code Copilot Chat)."
+version = "0.2.8"
+description = "Guided installer for the interactive Software Factory (Spec Kit, GitHub Copilot, and Claude Code)."
 requires-python = ">=3.11"
 dependencies = []
 readme = "README.md"
@@ -38,9 +38,19 @@ only-include = [
     "src/specfactory/assets/.github/agents/engineer.agent.md",
     "src/specfactory/assets/.github/agents/qa-engineer.agent.md",
     "src/specfactory/assets/.github/agents/code-reviewer.agent.md",
+    "src/specfactory/assets/.github/instructions/software-factory.instructions.md",
     "src/specfactory/assets/.github/skills/factory-handoff/SKILL.md",
     "src/specfactory/assets/.github/skills/requirements-discovery/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-retro/SKILL.md",
+    "src/specfactory/assets/.claude/agents/factory-lead.md",
+    "src/specfactory/assets/.claude/agents/architect.md",
+    "src/specfactory/assets/.claude/agents/engineer.md",
+    "src/specfactory/assets/.claude/agents/qa-engineer.md",
+    "src/specfactory/assets/.claude/agents/code-reviewer.md",
+    "src/specfactory/assets/.claude/rules/software-factory.md",
+    "src/specfactory/assets/.claude/skills/factory-handoff/SKILL.md",
+    "src/specfactory/assets/.claude/skills/requirements-discovery/SKILL.md",
+    "src/specfactory/assets/.claude/skills/factory-retro/SKILL.md",
     "src/specfactory/assets/scripts/install_factory.py",
     "src/specfactory/assets/scripts/upgrade_factory.py",
     "src/specfactory/assets/scripts/check_factory_readiness.py",
@@ -67,9 +77,19 @@ only-include = [
     "src/specfactory/assets/.github/agents/engineer.agent.md",
     "src/specfactory/assets/.github/agents/qa-engineer.agent.md",
     "src/specfactory/assets/.github/agents/code-reviewer.agent.md",
+    "src/specfactory/assets/.github/instructions/software-factory.instructions.md",
     "src/specfactory/assets/.github/skills/factory-handoff/SKILL.md",
     "src/specfactory/assets/.github/skills/requirements-discovery/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-retro/SKILL.md",
+    "src/specfactory/assets/.claude/agents/factory-lead.md",
+    "src/specfactory/assets/.claude/agents/architect.md",
+    "src/specfactory/assets/.claude/agents/engineer.md",
+    "src/specfactory/assets/.claude/agents/qa-engineer.md",
+    "src/specfactory/assets/.claude/agents/code-reviewer.md",
+    "src/specfactory/assets/.claude/rules/software-factory.md",
+    "src/specfactory/assets/.claude/skills/factory-handoff/SKILL.md",
+    "src/specfactory/assets/.claude/skills/requirements-discovery/SKILL.md",
+    "src/specfactory/assets/.claude/skills/factory-retro/SKILL.md",
     "src/specfactory/assets/scripts/install_factory.py",
     "src/specfactory/assets/scripts/upgrade_factory.py",
     "src/specfactory/assets/scripts/check_factory_readiness.py",

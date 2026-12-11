@@ -15,9 +15,38 @@ from specfactory import bundle  # noqa: E402
 PACKAGE = PROJECT_ROOT / "src" / "specfactory"
 ASSETS = PACKAGE / "assets"
 CODE_FILES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py")
+COPILOT_ADAPTERS = {
+    ".github/agents/factory-lead.agent.md",
+    ".github/agents/architect.agent.md",
+    ".github/agents/engineer.agent.md",
+    ".github/agents/qa-engineer.agent.md",
+    ".github/agents/code-reviewer.agent.md",
+}
+CLAUDE_ADAPTERS = {
+    ".claude/agents/factory-lead.md",
+    ".claude/agents/architect.md",
+    ".claude/agents/engineer.md",
+    ".claude/agents/qa-engineer.md",
+    ".claude/agents/code-reviewer.md",
+}
+GENERATED_SHARED_OUTPUTS = {
+    ".github/instructions/software-factory.instructions.md",
+    ".github/skills/factory-handoff/SKILL.md",
+    ".github/skills/factory-retro/SKILL.md",
+    ".github/skills/requirements-discovery/SKILL.md",
+    ".claude/rules/software-factory.md",
+    ".claude/skills/factory-handoff/SKILL.md",
+    ".claude/skills/factory-retro/SKILL.md",
+    ".claude/skills/requirements-discovery/SKILL.md",
+}
 # Source files that the bundled copies must match (the accepted, tested originals).
 SOURCE_FOR_ASSET = {
-    name: REPOSITORY_ROOT / name for name in bundle.BUNDLED_ASSETS if name != "BUNDLE_VERSION"
+    name: REPOSITORY_ROOT / name
+    for name in bundle.BUNDLED_ASSETS
+    if name != "BUNDLE_VERSION"
+    and name not in COPILOT_ADAPTERS
+    and name not in CLAUDE_ADAPTERS
+    and name not in GENERATED_SHARED_OUTPUTS
 }
 FORBIDDEN = re.compile(
     r"software_factory|\.specify|(^|/)specs(/|$)|(^|/)tests?(/|$)|\.factory|model-preferences|"
@@ -77,13 +106,13 @@ class BundledAssetTests(unittest.TestCase):
         for relative in bundle.BUNDLED_ASSETS:
             with self.subTest(asset=relative):
                 self.assertIsNone(FORBIDDEN.search(relative))
-        # The only dotted directory permitted is .github (profiles and skill).
+        # Only the approved provider asset roots are permitted.
         for relative in bundle.BUNDLED_ASSETS:
             first = relative.split("/")[0]
             if first.startswith("."):
-                self.assertEqual(first, ".github")
+                self.assertIn(first, {".github", ".claude"})
 
-    def test_only_the_five_profiles_and_three_skills_are_under_github(self):
+    def test_github_assets_are_exactly_the_profiles_instruction_and_skills(self):
         github = sorted(name for name in bundle.BUNDLED_ASSETS if name.startswith(".github/"))
         self.assertEqual(
             github,
@@ -93,11 +122,53 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/engineer.agent.md",
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
+                ".github/instructions/software-factory.instructions.md",
                 ".github/skills/factory-handoff/SKILL.md",
                 ".github/skills/factory-retro/SKILL.md",
                 ".github/skills/requirements-discovery/SKILL.md",
             ],
         )
+
+    def test_claude_assets_are_exactly_the_agents_rule_and_skills(self):
+        claude = sorted(name for name in bundle.BUNDLED_ASSETS if name.startswith(".claude/"))
+        self.assertEqual(
+            claude,
+            [
+                ".claude/agents/architect.md",
+                ".claude/agents/code-reviewer.md",
+                ".claude/agents/engineer.md",
+                ".claude/agents/factory-lead.md",
+                ".claude/agents/qa-engineer.md",
+                ".claude/rules/software-factory.md",
+                ".claude/skills/factory-handoff/SKILL.md",
+                ".claude/skills/factory-retro/SKILL.md",
+                ".claude/skills/requirements-discovery/SKILL.md",
+            ],
+        )
+
+    def test_copilot_profiles_inherit_shared_policy_without_duplicate_clauses(self):
+        duplicated_clauses = (
+            "Implement only the assigned current story and its approved tasks.",
+            "Never treat silence as owner acceptance",
+            "Preserve existing work and user configuration.",
+            "By default, present the checkpoint and wait for explicit owner acceptance",
+            "create a parallel task tracker",
+            "authorize scope expansion",
+            "Report only files inspected and evidence actually gathered.",
+        )
+        for relative in (
+            ".github/agents/factory-lead.agent.md",
+            ".github/agents/architect.agent.md",
+            ".github/agents/engineer.agent.md",
+            ".github/agents/qa-engineer.agent.md",
+            ".github/agents/code-reviewer.agent.md",
+        ):
+            with self.subTest(profile=relative):
+                content = (ASSETS / relative).read_text(encoding="utf-8")
+                self.assertIn("include-custom-instructions: true", content)
+                self.assertIn("Follow the shared Factory policy inherited through project instructions.", content)
+                for clause in duplicated_clauses:
+                    self.assertNotIn(clause, content)
 
     def test_no_model_ids_or_personal_data_are_bundled(self):
         pattern = re.compile(rb"claude-|gpt-|gemini-|sonnet|haiku|opus", re.IGNORECASE)

@@ -315,9 +315,6 @@ class PublicPackageExclusionTests(unittest.TestCase):
     def test_bundled_copies_match_repository_sources(self):
         assets = REPOSITORY_ROOT / "src" / "specfactory" / "assets"
         for relative in (
-            ".github/agents/factory-lead.agent.md",
-            ".github/agents/code-reviewer.agent.md",
-            ".github/skills/factory-handoff/SKILL.md",
             "scripts/specialist_models.py",
             "scripts/install_factory.py",
             "scripts/upgrade_factory.py",
@@ -325,6 +322,10 @@ class PublicPackageExclusionTests(unittest.TestCase):
             self.assertEqual(
                 (assets / relative).read_bytes(), (REPOSITORY_ROOT / relative).read_bytes(), relative
             )
+        self.assertEqual(
+            (assets / ".github/skills/factory-handoff/SKILL.md").read_bytes(),
+            (REPOSITORY_ROOT / "factory-source/shared/skills/factory-handoff/SKILL.md").read_bytes(),
+        )
 
 
 if __name__ == "__main__":

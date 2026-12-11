@@ -10,7 +10,7 @@ except ImportError:
     yaml = None
 
 
-PROFILE_PATHS = (
+PROFILE_FILES = (
     "factory-lead.agent.md",
     "architect.agent.md",
     "engineer.agent.md",
@@ -19,6 +19,20 @@ PROFILE_PATHS = (
 )
 REVIEWER_PROFILE = "code-reviewer.agent.md"
 REVIEWER_TOOLS = {"read", "grep", "glob"}
+CLAUDE_REVIEWER_TOOLS = {"Read", "Grep", "Glob"}
+PROVIDERS = {
+    "copilot": (
+        ".github/agents",
+        ".github/instructions/software-factory.instructions.md",
+        ".github/skills",
+    ),
+    "claude": (
+        ".claude/agents",
+        ".claude/rules/software-factory.md",
+        ".claude/skills",
+    ),
+}
+SKILL_FILES = ("factory-handoff", "factory-retro", "requirements-discovery")
 
 _KEY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?: +(.*))?")
 _YAML_WORD = re.compile(r"(?:true|false|yes|no|on|off|null|y|n|~)", re.IGNORECASE)
@@ -136,7 +150,7 @@ def _frontmatter(content, relative_path, findings):
     return metadata
 
 
-def _validate_profile(profile_path, relative_path, findings):
+def _validate_profile(profile_path, relative_path, findings, provider="copilot"):
     try:
         content = profile_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as error:
@@ -152,37 +166,89 @@ def _validate_profile(profile_path, relative_path, findings):
         if not isinstance(value, str) or not value.strip():
             findings.append(f"{relative_path}: '{field}' must be a non-empty string")
 
-    if relative_path != f".github/agents/{REVIEWER_PROFILE}":
+    if provider == "copilot":
+        if metadata.get("include-custom-instructions") is not True:
+            findings.append(f"{relative_path}: 'include-custom-instructions' must be true")
+    else:
+        tools = metadata.get("tools")
+        if not isinstance(tools, str) or not tools.strip():
+            findings.append(f"{relative_path}: 'tools' must be a non-empty Claude tool list")
+        if "settingSources" in metadata:
+            findings.append(f"{relative_path}: must inherit project instructions")
+
+    profile_name = relative_path.rsplit("/", 1)[-1]
+    if profile_name not in (REVIEWER_PROFILE, "code-reviewer.md"):
         return
+    if provider == "copilot":
+        if metadata.get("strict-tools-list") is not True:
+            findings.append(f"{relative_path}: 'strict-tools-list' must be true")
+        tools = metadata.get("tools")
+        if not isinstance(tools, list):
+            findings.append(f"{relative_path}: 'tools' must be a list")
+            return
+        if any(not isinstance(tool, str) for tool in tools):
+            findings.append(f"{relative_path}: every entry in 'tools' must be a string")
+            return
+        if len(tools) != len(set(tools)):
+            findings.append(f"{relative_path}: 'tools' must not contain duplicate entries")
+        if set(tools) != REVIEWER_TOOLS:
+            findings.append(f"{relative_path}: 'tools' must contain exactly read, grep, and glob")
+    else:
+        tools = metadata.get("tools")
+        if isinstance(tools, str) and set(part.strip() for part in tools.split(",")) != CLAUDE_REVIEWER_TOOLS:
+            findings.append(f"{relative_path}: reviewer tools must contain exactly Read, Grep, and Glob")
 
-    if metadata.get("strict-tools-list") is not True:
-        findings.append(f"{relative_path}: 'strict-tools-list' must be true")
 
-    tools = metadata.get("tools")
-    if not isinstance(tools, list):
-        findings.append(f"{relative_path}: 'tools' must be a list")
-        return
-    if any(not isinstance(tool, str) for tool in tools):
-        findings.append(f"{relative_path}: every entry in 'tools' must be a string")
-        return
-    if len(tools) != len(set(tools)):
-        findings.append(f"{relative_path}: 'tools' must not contain duplicate entries")
-    if len(tools) != len(REVIEWER_TOOLS) or set(tools) != REVIEWER_TOOLS:
-        findings.append(
-            f"{relative_path}: 'tools' must contain exactly read, grep, and glob"
-        )
+def _validate_skills(root, skill_root, findings):
+    for skill in SKILL_FILES:
+        relative = f"{skill_root}/{skill}/SKILL.md"
+        path = root / relative
+        if not path.is_file():
+            findings.append(f"{relative}: missing")
+            continue
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            findings.append(f"{relative}: unable to read skill: {error}")
+            continue
+        metadata = _frontmatter(content, relative, findings)
+        if metadata is not None:
+            for field in ("name", "description"):
+                value = metadata.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    findings.append(f"{relative}: '{field}' must be a non-empty string")
 
 
-def validate_profiles(repository_root):
+def validate_profiles(repository_root, providers=("copilot", "claude")):
+    repository_root = Path(repository_root)
     findings = []
-    for filename in PROFILE_PATHS:
-        relative_path = f".github/agents/{filename}"
-        _validate_profile(repository_root / relative_path, relative_path, findings)
+    for provider in providers:
+        if provider not in PROVIDERS:
+            findings.append(f"unsupported provider: {provider}")
+            continue
+        agent_root, instruction_path, skill_root = PROVIDERS[provider]
+        for filename in PROFILE_FILES:
+            if provider == "copilot":
+                name = filename
+            else:
+                name = filename.removesuffix(".agent.md") + ".md"
+            relative = f"{agent_root}/{name}"
+            _validate_profile(repository_root / relative, relative, findings, provider=provider)
+        try:
+            instruction = (repository_root / instruction_path).read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            findings.append(f"{instruction_path}: unable to read shared instructions: {error}")
+        else:
+            if provider == "copilot" and 'applyTo: "**"' not in instruction:
+                findings.append(f"{instruction_path}: must apply to all project files")
+            if provider == "claude" and "Shared Software Factory Policy" not in instruction:
+                findings.append(f"{instruction_path}: shared Factory policy is missing")
+        _validate_skills(repository_root, skill_root, findings)
     return findings
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Validate specialist Copilot agent profiles.")
+    parser = argparse.ArgumentParser(description="Validate Copilot and Claude specialist profiles.")
     parser.add_argument(
         "--root",
         type=Path,
@@ -194,14 +260,30 @@ def main(argv=None):
     if not repository_root.is_dir() or not (repository_root / ".github" / "agents").is_dir():
         parser.error(f"--root must contain a .github/agents directory: {repository_root}")
 
-    findings = validate_profiles(repository_root)
+    providers = ("copilot", "claude")
+    manifest_path = repository_root / ".github/software-factory/install-manifest.json"
+    if manifest_path.is_file():
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            try:
+                readiness = __import__("check_factory_readiness")
+            finally:
+                sys.path.pop(0)
+            providers = readiness.installed_factory_providers(repository_root) or providers
+        except Exception:
+            pass
+    findings = validate_profiles(repository_root, providers=providers)
     if findings:
         print("Specialist profile validation failed:", file=sys.stderr)
         for finding in findings:
             print(f"- {finding}", file=sys.stderr)
         return 1
 
-    print("All five specialist profiles are valid.")
+    print(
+        "Provider-native specialist profiles and shared assets are valid for "
+        + " and ".join(provider.title() for provider in providers)
+        + "."
+    )
     return 0
 
 

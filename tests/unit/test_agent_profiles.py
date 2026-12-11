@@ -8,6 +8,7 @@ from unittest import mock
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+PACKAGE_ASSETS = REPOSITORY_ROOT / "src" / "specfactory" / "assets"
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
 import validate_specialist_profiles as validator_module  # noqa: E402
@@ -28,8 +29,28 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
         self.root = Path(self.temporary_directory.name)
         self.agent_directory = self.root / ".github" / "agents"
         self.agent_directory.mkdir(parents=True)
+        self.claude_agents = self.root / ".claude" / "agents"
+        self.claude_agents.mkdir(parents=True)
         for profile_path in PROFILE_PATHS:
             self.write_profile(profile_path)
+            self.write_claude_profile(profile_path)
+        instruction = self.root / ".github/instructions/software-factory.instructions.md"
+        instruction.parent.mkdir(parents=True)
+        instruction.write_text(
+            '---\napplyTo: "**"\n---\n\n# Shared Software Factory Policy\n',
+            encoding="utf-8",
+        )
+        rule = self.root / ".claude/rules/software-factory.md"
+        rule.parent.mkdir(parents=True)
+        rule.write_text("# Shared Software Factory Policy\n", encoding="utf-8")
+        for provider_root in (self.root / ".github/skills", self.root / ".claude/skills"):
+            for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+                path = provider_root / name / "SKILL.md"
+                path.parent.mkdir(parents=True)
+                path.write_text(
+                    f"---\nname: {name}\ndescription: Valid test skill.\n---\nBody.\n",
+                    encoding="utf-8",
+                )
 
     def tearDown(self):
         self.temporary_directory.cleanup()
@@ -40,15 +61,34 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
                 frontmatter = (
                     "name: Code Reviewer\n"
                     "description: Reviews approved changes.\n"
+                    "include-custom-instructions: true\n"
                     "strict-tools-list: true\n"
                     "tools: [read, grep, glob]"
                 )
             else:
                 frontmatter = (
                     f"name: {profile_path.removesuffix('.agent.md')}\n"
-                    "description: Specialist profile."
+                    "description: Specialist profile.\n"
+                    "include-custom-instructions: true"
                 )
         path = self.agent_directory / profile_path
+        path.write_text(f"---\n{frontmatter}\n---\nProfile instructions.\n", encoding="utf-8")
+        return path
+
+    def write_claude_profile(self, filename, frontmatter=None):
+        name = filename.removesuffix(".agent.md")
+        if frontmatter is None:
+            tools = "Read, Grep, Glob"
+            if name in ("factory-lead", "engineer"):
+                tools += ", Edit, Write, Bash"
+            elif name == "qa-engineer":
+                tools += ", Bash"
+            if name == "factory-lead":
+                tools += ", Task, Skill"
+            elif name != "code-reviewer":
+                tools += ", Skill"
+            frontmatter = f"name: {name}\ndescription: Specialist profile.\ntools: {tools}"
+        path = self.claude_agents / f"{name}.md"
         path.write_text(f"---\n{frontmatter}\n---\nProfile instructions.\n", encoding="utf-8")
         return path
 
@@ -61,11 +101,153 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
             check=False,
         )
 
-    def test_repository_profiles_are_valid(self):
-        result = self.run_validator(REPOSITORY_ROOT)
+    def test_packaged_profiles_are_valid(self):
+        result = self.run_validator(PACKAGE_ASSETS)
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("valid", result.stdout.lower())
+
+    def test_packaged_provider_policies_preserve_shared_workflow_boundaries(self):
+        policy_paths = {
+            "Copilot": PACKAGE_ASSETS
+            / ".github"
+            / "instructions"
+            / "software-factory.instructions.md",
+            "Claude Code": PACKAGE_ASSETS
+            / ".claude"
+            / "rules"
+            / "software-factory.md",
+        }
+        policy_bodies = {}
+        for provider, path in policy_paths.items():
+            with self.subTest(provider=provider):
+                policy = path.read_text(encoding="utf-8")
+                self.assertIn("# Shared Software Factory Policy", policy)
+                policy_bodies[provider] = policy.split(
+                    "# Shared Software Factory Policy", maxsplit=1
+                )[1]
+
+        self.assertEqual(policy_bodies["Copilot"], policy_bodies["Claude Code"])
+        policy = " ".join(policy_bodies["Copilot"].split())
+        required_statements = (
+            "The owner is the final authority for project scope and acceptance.",
+            "Implement only the assigned current story and its approved tasks.",
+            "Stop and return material scope changes, unanswered decisions, denied permissions, "
+            "or unsafe actions to Factory Lead.",
+            "Do not turn a proposal or silence into owner approval.",
+            "Follow the existing owner-approval gates.",
+            "Provider choice does not authorize bypassing them or weakening provider-native "
+            "permissions.",
+            "QA is read-only and reports exact checks, outcomes, skipped checks, and limitations.",
+            "Code Review inspects the actual change and evidence without editing files or running "
+            "commands.",
+            "Correct only authorized in-scope findings. Use the minimum remedy, add relevant "
+            "regression coverage, and rerun affected checks after corrections.",
+            "Preserve acceptance checkpoints. Passing checks do not constitute owner acceptance "
+            "or authorize starting a later story.",
+        )
+        for statement in required_statements:
+            with self.subTest(statement=statement):
+                self.assertIn(statement, policy)
+
+    def test_packaged_provider_roles_preserve_checkpoint_and_review_invariants(self):
+        lead_paths = (
+            PACKAGE_ASSETS / ".github/agents/factory-lead.agent.md",
+            PACKAGE_ASSETS / ".claude/agents/factory-lead.md",
+        )
+        qa_paths = (
+            PACKAGE_ASSETS / ".github/agents/qa-engineer.agent.md",
+            PACKAGE_ASSETS / ".claude/agents/qa-engineer.md",
+        )
+        reviewer_paths = (
+            PACKAGE_ASSETS / ".github/agents/code-reviewer.agent.md",
+            PACKAGE_ASSETS / ".claude/agents/code-reviewer.md",
+        )
+        acceptance_checkpoint = (
+            "stop until the owner explicitly accepts it before starting the next story."
+        )
+        required_material_conditions = (
+            "if the requirements, plan, or diff is missing, or you could not inspect them, "
+            "do not return a pass; report the review as incomplete and name the missing material.",
+            "if the approved requirements, plan, or actual diff is missing or could not be inspected, "
+            "do not return pass; report the review as incomplete and name the missing material.",
+        )
+        for path in lead_paths:
+            with self.subTest(path=path):
+                profile = " ".join(path.read_text(encoding="utf-8").split())
+                self.assertIn(acceptance_checkpoint, profile)
+
+        for path in qa_paths:
+            with self.subTest(path=path):
+                profile = " ".join(path.read_text(encoding="utf-8").split())
+                self.assertIn("original reproduction", profile)
+                self.assertIn("cannot support a verified verdict", profile)
+
+        claude_qa = " ".join(qa_paths[1].read_text(encoding="utf-8").split())
+        self.assertIn(
+            "Exercise the original reproduction before reporting a verified verdict",
+            claude_qa,
+        )
+
+        for path in reviewer_paths:
+            with self.subTest(path=path):
+                profile = " ".join(path.read_text(encoding="utf-8").split()).lower()
+                self.assertTrue(
+                    any(condition in profile for condition in required_material_conditions),
+                    f"Missing required-material PASS guard in {path}",
+                )
+
+    def test_packaged_claude_reviewer_requires_evidence_for_independence_claims(self):
+        reviewer = PACKAGE_ASSETS / ".claude/agents/code-reviewer.md"
+        profile = " ".join(reviewer.read_text(encoding="utf-8").split())
+
+        self.assertIn(
+            "Claim review independence only when runtime evidence confirms both a distinct "
+            "delegated context and effective read-only restrictions; otherwise, state what is "
+            "known and the limitation without claiming independence.",
+            profile,
+        )
+
+    def test_role_profiles_make_correction_authority_explicit(self):
+        lead_statement = (
+            "Assign only authorized, in-scope implementation corrections to Engineer; "
+            "do not implement corrections yourself."
+        )
+        engineer_statement = (
+            "Correct confirmed introduced regressions from the current story only when assigned "
+            "by Factory Lead, and do so narrowly before story acceptance."
+        )
+        profile_paths = (
+            PACKAGE_ASSETS / ".claude/agents/factory-lead.md",
+            PACKAGE_ASSETS / ".github/agents/engineer.agent.md",
+        )
+        for path in profile_paths:
+            with self.subTest(path=path):
+                profile = " ".join(path.read_text(encoding="utf-8").split())
+                if path.name == "factory-lead.md":
+                    self.assertIn(lead_statement, profile)
+                    self.assertNotIn("Correct only findings you authorize within scope", profile)
+                else:
+                    self.assertIn(engineer_statement, profile)
+
+    def test_rejects_claude_reviewer_with_mutating_tools(self):
+        self.write_claude_profile(
+            "code-reviewer.agent.md",
+            "name: Code Reviewer\ndescription: Reviews.\ntools: Read, Grep, Glob, Edit",
+        )
+
+        result = self.run_validator()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("reviewer tools must contain exactly Read, Grep, and Glob", result.stderr)
+
+    def test_requires_claude_shared_rule_for_project_instruction_inheritance(self):
+        (self.root / ".claude/rules/software-factory.md").unlink()
+
+        result = self.run_validator()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(".claude/rules/software-factory.md", result.stderr)
 
     def test_valid_fixture_passes(self):
         result = self.run_validator()
@@ -269,6 +451,16 @@ class FallbackParserTests(unittest.TestCase):
         (self.root / ".github" / "agents").mkdir(parents=True)
         for name in PROFILE_PATHS:
             self.write_profile(name)
+        instruction = self.root / ".github/instructions/software-factory.instructions.md"
+        instruction.parent.mkdir(parents=True)
+        instruction.write_text('---\napplyTo: "**"\n---\n\n# policy\n', encoding="utf-8")
+        for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+            skill = self.root / ".github/skills" / name / "SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text(
+                f"---\nname: {name}\ndescription: Skill.\n---\nBody\n",
+                encoding="utf-8",
+            )
 
     def write_profile(self, name, frontmatter=None):
         if frontmatter is None:
@@ -276,17 +468,21 @@ class FallbackParserTests(unittest.TestCase):
                 frontmatter = (
                     "name: Code Reviewer\n"
                     "description: Reviews approved changes.\n"
+                    "include-custom-instructions: true\n"
                     "strict-tools-list: true\n"
                     'tools: ["read", "grep", "glob"]'
                 )
             else:
-                frontmatter = f"name: {name.removesuffix('.agent.md')}\ndescription: Specialist profile."
+                frontmatter = (
+                    f"name: {name.removesuffix('.agent.md')}\ndescription: Specialist profile.\n"
+                    "include-custom-instructions: true"
+                )
         path = self.root / ".github" / "agents" / name
         path.write_text(f"---\n{frontmatter}\n---\nBody.\n", encoding="utf-8")
 
     def fallback_findings(self):
         with mock.patch.object(validator_module, "yaml", None):
-            return validator_module.validate_profiles(self.root)
+            return validator_module.validate_profiles(self.root, providers=("copilot",))
 
     def parse(self, relative, content, use_yaml):
         findings = []
@@ -303,7 +499,7 @@ class FallbackParserTests(unittest.TestCase):
             self.skipTest("PyYAML is not installed; parity cannot be compared")
         for relative in SHIPPED_FILES:
             with self.subTest(relative=relative):
-                content = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
+                content = (PACKAGE_ASSETS / relative).read_text(encoding="utf-8")
                 with_yaml, yaml_findings = self.parse(relative, content, use_yaml=True)
                 without_yaml, fallback_findings = self.parse(relative, content, use_yaml=False)
                 self.assertEqual(yaml_findings, [])
@@ -315,7 +511,7 @@ class FallbackParserTests(unittest.TestCase):
 
     def test_shipped_profiles_validate_without_pyyaml(self):
         with mock.patch.object(validator_module, "yaml", None):
-            findings = validator_module.validate_profiles(REPOSITORY_ROOT)
+            findings = validator_module.validate_profiles(PACKAGE_ASSETS)
         self.assertEqual(findings, [])
 
     def test_fallback_parses_supported_subset(self):
@@ -460,6 +656,7 @@ class FallbackParserTests(unittest.TestCase):
     # reviewer tool restrictions without PyYAML
     def reviewer(self, tools, strict="true"):
         lines = ["name: Code Reviewer", "description: Reviews approved changes."]
+        lines.append("include-custom-instructions: true")
         if strict is not None:
             lines.append(f"strict-tools-list: {strict}")
         if tools is not None:
@@ -513,9 +710,10 @@ class FallbackParserTests(unittest.TestCase):
         self.write_profile(
             "code-reviewer.agent.md",
             "name: Code Reviewer\ndescription: Reviews.\nstrict-tools-list: true\n"
+            "include-custom-instructions: true\n"
             "tools:\n  - read\n  - grep\n  - glob",
         )
-        self.assertEqual(validator_module.validate_profiles(self.root), [])
+        self.assertEqual(validator_module.validate_profiles(self.root, providers=("copilot",)), [])
         self.assertTrue(any(UNSUPPORTED in f for f in self.fallback_findings()))
 
 

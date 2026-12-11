@@ -34,6 +34,25 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.8 Release Notes
+
+- Adds GitHub Copilot and Claude Code support using shared Factory definitions and provider-native assets.
+- Extends standard-repository installation and distribution for Copilot-only (the default), Claude-only, or Both provider assets without overwriting existing project customizations. Gitless workspace mode remains Copilot-only.
+- Keeps Spec Kit integration switching separate and owner-operated; users switch integrations at accepted feature boundaries rather than mid-feature.
+- Refresh updates only validated assets recorded in the install manifest. It does not silently add another provider.
+
+### Candidate Verification
+
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 748 tests, `OK (skipped=7)`, exit 0. The expected missing-root diagnostic appeared; individual skip reasons were not printed.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint .\build-constraints.txt --out-dir C:\Users\matt\AppData\Local\Temp\specfactory-v0.2.8-candidate-20261212 .` — **PASS**.
+- Candidate wheel and sdist matched the explicit archive allowlists (34 wheel members; 35 sdist members), with all 24 bundled assets byte-identical to their source files.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents.
+- SHA-256 wheel: `17be08cfdf68504f8de910f9619c14552ad42e8f5795e38a82cbc9de8d72c25d`.
+- SHA-256 sdist: `2ba742e024b932a6d5b3409ff9bc50699ee5d244c98e1ca01934bfca4c1bf5f6`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Release-specific version and download-reference review — **PASS**. The full Feature 020 tracked diff review also found no actionable findings.
+- Provider CLIs exercised Factory Lead delegation, approval-boundary refusal, and isolated Engineer remediation. No live Spec Kit integration switch was performed.
+
 ## v0.2.6 Release Notes
 
 - Adds the manually invoked `factory-retro` skill and distributes it through the existing installer, package, and readiness paths.

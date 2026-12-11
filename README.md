@@ -2,26 +2,76 @@
 
 ## Quick Start
 
-Spec Factory adds a small team of VS Code Copilot Chat agents, led by Factory Lead, and supporting scripts to an existing Spec Kit project. Its guided installer checks the project, shows the planned changes, and asks before installing; it does not run an autonomous coding agent or replace Spec Kit.
+Spec Factory adds Factory Lead and specialist agents for VS Code GitHub Copilot Chat and Claude Code, plus supporting scripts for an existing Spec Kit project. Its guided installer checks the project, shows the planned changes, and asks before installing; it does not run an autonomous coding agent or replace Spec Kit.
 
 ### Before You Start
 
 - Python 3.11 or newer, [`uv`](https://docs.astral.sh/uv/getting-started/installation/), and [Git](https://git-scm.com/downloads).
-- An existing project that is the root of a Git repository, with Spec Kit already initialized and its Copilot integration working. The `specify` command is used for readiness checks; if it is missing, the installer can offer to install `specify-cli==1.0.6` with `uv` after asking permission.
-- [VS Code with GitHub Copilot Chat](https://code.visualstudio.com/docs/copilot/chat/copilot-chat), with access to Copilot, to use the installed agents.
+- An existing project that is the root of a Git repository, with Spec Kit already initialized and the integration matching the selected Factory provider. The `specify` command is used for readiness checks; if it is missing, the installer can offer to install `specify-cli==1.0.6` with `uv` after asking permission.
+- For Copilot, [VS Code with GitHub Copilot Chat](https://code.visualstudio.com/docs/copilot/chat/copilot-chat) and access to Copilot. For Claude, Claude Code and its supported project access.
 
 The installer does not initialize or repair Spec Kit. If the project is not ready, set up or repair Spec Kit yourself, then run the installer again.
 
 ### Install
 
-Once v0.2.7 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.2.8 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.7/specfactory-0.2.7-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.7/specfactory-0.2.7-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init
 ```
 
-The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed files only when they are absent, never overwrites existing files, writes an install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
+The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed asset files only when absent, never overwrites existing assets, maintains the version-1 install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
+
+### Factory Provider Selection
+
+For a standard application Git repository, `specfactory init` installs the Copilot Factory assets
+by default. Select another Factory asset set with `--provider claude` or `--provider both`:
+
+```powershell
+specfactory init --provider claude
+specfactory init --provider both
+```
+
+Provider selection is additive: a later install adds the selected Factory-native roles, shared
+instructions, and skills without deleting previously installed provider assets. Existing managed
+files that conflict with the selected assets are reported and preserved for you to resolve. The
+version-1 install manifest retains records for all installed Factory providers.
+To add another provider later, run `specfactory init --provider claude` or
+`specfactory init --provider both`; provider selection is an explicit install operation.
+
+Factory provider assets are separate from Spec Kit's active integration. Copilot-only requires
+active Spec Kit Copilot, Claude-only requires active Spec Kit Claude, and Both works with either
+one active integration. If a selection does not match the active integration, installation is
+refused before project writes and identifies Spec Kit's native
+`specify integration switch <key>` action. Spec Factory never invokes that command or uses
+`--force`; switch integrations yourself and retry. Both installs both Factory adapters, not both
+Spec Kit integrations.
+
+### Choosing a Provider for the Next Feature
+
+Factory assets for both providers can coexist, but Spec Kit has one active integration at a time.
+Finish and accept the current feature with its chosen provider before changing integrations. The
+owner can then use Spec Kit's native command in the same repository before starting a new feature:
+
+```powershell
+specify integration switch claude
+# Switch back when needed:
+specify integration switch copilot
+```
+
+Do not add `--force`. Review the command output and resulting changes, especially any customized
+integration files, before continuing; stop and resolve any reported conflict rather than
+overwriting custom work. Confirm the active integration with `specify integration status --json`.
+Factory agents and installer commands do not run the switch. Do not change providers mid-feature
+or expect another provider to resume in-progress work. Start the next feature from its own approved
+specification and plan; prior accepted feature records remain available as project context.
+Conversation history does not transfer between providers.
+
+The existing Gitless `--workspace` mode remains Copilot-only; `--provider claude` and
+`--provider both` are refused for workspaces. Installed asset presence is not evidence of live
+provider discovery or behavior; report that capability as unverified until checked in the
+corresponding provider runtime.
 
 If using the previously published v0.1.8 wheel, use these commands instead; it does not include Requirements Discovery or managed-file refresh:
 
@@ -34,11 +84,11 @@ The dry run previews without setup commands, prompts, or project writes. These c
 
 ### Multi-Repository VS Code Workspaces
 
-Once v0.2.7 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+Once v0.2.8 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.7/specfactory-0.2.7-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.7/specfactory-0.2.7-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
 For the previously published v0.1.8 wheel, use:
@@ -58,10 +108,10 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Refreshing an Existing Installation
 
-Once v0.2.7 is published, run its wheel at the root of an existing Gitless workspace:
+Once v0.2.8 is published, run its wheel at the root of an existing Gitless workspace:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.7/specfactory-0.2.7-py3-none-any.whl" specfactory refresh --workspace
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory refresh --workspace
 ```
 
 For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`
@@ -74,11 +124,13 @@ specfactory refresh --workspace
 
 Use `--workspace` only at a Gitless workspace root with at least two independent child Git
 repositories. `--target "C:\work\my-workspace"` selects another root, and `--dry-run` shows a
-read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1
-install manifest to review managed files. It does not initialize Spec Kit or modify personal
-model preferences. This command is not available in the previously published v0.1.8 wheel.
+read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1 install manifest to review managed files. Refresh considers only validated assets already
+recorded in that manifest: it does not add unrecorded files or select/install another provider. Use
+an explicit `specfactory init --provider ...` operation to add provider assets. It does not initialize
+Spec Kit or modify personal model preferences. This command is not available in the previously
+published v0.1.8 wheel.
 
-The preview identifies unchanged, outdated, customized, new and blocked or unknown destinations.
+The preview identifies unchanged, outdated, customized, and blocked or unknown destinations.
 Customized files default to keep; enter multiple exact paths separated by commas to select them
 for replacement. Review the displayed differences and model-setting effects, then confirm the
 complete selection once. Without an interactive confirmation, nothing is changed. An occupied
@@ -95,7 +147,12 @@ does not eliminate concurrent-change risks.
 
 ### Upgrading an Existing Installation
 
-**Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save can be overwritten, and deeply nested Windows backups can fail. v0.1.8 refuses automatic upgrades before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by side instead:
+Automatic upgrade is disabled; `specfactory upgrade` is retained only for recovery with
+`--recover` after an interrupted earlier upgrade. It is not a provider-install or routine refresh
+path. **Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save
+can be overwritten, and deeply nested Windows backups can fail. v0.1.8 refuses automatic upgrades
+before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by
+side instead:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project" --dry-run

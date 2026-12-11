@@ -87,10 +87,15 @@ class InstructionWordingGuards(unittest.TestCase):
         self.assertIn('tools: ["read", "grep", "glob"]', reviewer)
 
     def test_source_and_bundled_copies_are_identical(self):
-        for relative in (LEAD, REVIEWER, HANDOFF, "scripts/specialist_models.py"):
+        relative = "scripts/specialist_models.py"
+        with self.subTest(relative=relative):
             self.assertEqual(
                 (ASSETS / relative).read_bytes(), (REPOSITORY_ROOT / relative).read_bytes(), relative
             )
+        self.assertEqual(
+            (ASSETS / HANDOFF).read_bytes(),
+            (REPOSITORY_ROOT / "factory-source/shared/skills/factory-handoff/SKILL.md").read_bytes(),
+        )
 
 
 def request(request_id, agent_id=None, **data):

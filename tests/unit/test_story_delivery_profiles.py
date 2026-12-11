@@ -9,6 +9,14 @@ ARCHITECT_PROFILE = Path(".github/agents/architect.agent.md")
 ENGINEER_PROFILE = Path(".github/agents/engineer.agent.md")
 QA_PROFILE = Path(".github/agents/qa-engineer.agent.md")
 REVIEWER_PROFILE = Path(".github/agents/code-reviewer.agent.md")
+PACKAGED_ASSETS = Path("src/specfactory/assets")
+COPILOT_PROFILES = (
+    LEAD_PROFILE,
+    ARCHITECT_PROFILE,
+    ENGINEER_PROFILE,
+    QA_PROFILE,
+    REVIEWER_PROFILE,
+)
 
 
 class StoryDeliveryProfileTests(unittest.TestCase):
@@ -89,8 +97,12 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             "not an instruction to implement the entire feature",
         )
 
-    def test_engineer_serious_risk_guidance_matches_in_source_and_package(self):
-        for path in (ENGINEER_PROFILE, Path("src/specfactory/assets") / ENGINEER_PROFILE):
+    def test_serious_risk_guidance_is_in_canonical_and_packaged_shared_policy(self):
+        for path in (
+            Path("factory-source/shared/factory-policy.md"),
+            PACKAGED_ASSETS / ".github/instructions/software-factory.instructions.md",
+            PACKAGED_ASSETS / ".claude/rules/software-factory.md",
+        ):
             with self.subTest(profile=path.as_posix()):
                 self.assert_profile_rules(
                     path,
@@ -740,28 +752,19 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         missing = [exclusion for exclusion in exclusions if not scope or exclusion not in scope[1]]
         self.assertFalse(missing, f"Code Reviewer missing Feature 012 exclusions: {', '.join(missing)}")
 
-    def test_packaged_lead_profile_matches_source(self):
-        self.assertEqual(
-            (ROOT / LEAD_PROFILE).read_bytes(),
-            (ROOT / "src/specfactory/assets" / LEAD_PROFILE).read_bytes(),
+    def test_packaged_copilot_adapters_inherit_shared_instructions(self):
+        duplicated_clauses = (
+            "Implement only the assigned current story and its approved tasks.",
+            "The owner is the final authority for project scope and acceptance.",
+            "Never treat silence as owner acceptance",
         )
-
-    def test_packaged_architect_profile_matches_source(self):
-        self.assertEqual(
-            (ROOT / ARCHITECT_PROFILE).read_bytes(),
-            (ROOT / "src/specfactory/assets" / ARCHITECT_PROFILE).read_bytes(),
-        )
-
-    def test_packaged_engineer_profile_matches_source(self):
-        self.assertEqual(
-            (ROOT / ENGINEER_PROFILE).read_bytes(),
-            (ROOT / "src/specfactory/assets" / ENGINEER_PROFILE).read_bytes(),
-        )
-
-    def test_packaged_verification_profiles_match_source(self):
-        for path in (QA_PROFILE, REVIEWER_PROFILE):
+        for path in COPILOT_PROFILES:
             with self.subTest(profile=path.name):
-                self.assertEqual(
-                    (ROOT / path).read_bytes(),
-                    (ROOT / "src/specfactory/assets" / path).read_bytes(),
+                profile = (ROOT / PACKAGED_ASSETS / path).read_text(encoding="utf-8")
+                self.assertIn("include-custom-instructions: true", profile)
+                self.assertIn(
+                    "Follow the shared Factory policy inherited through project instructions.",
+                    profile,
                 )
+                for clause in duplicated_clauses:
+                    self.assertNotIn(clause, profile)

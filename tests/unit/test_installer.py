@@ -23,19 +23,9 @@ import install_factory as installer  # noqa: E402
 ENTRY = "/.factory/model-preferences.json"
 PREFERENCES = ".factory/model-preferences.json"
 MANIFEST = ".github/software-factory/install-manifest.json"
-EXPECTED_MANAGED = (
-    ".github/agents/factory-lead.agent.md",
-    ".github/agents/architect.agent.md",
-    ".github/agents/engineer.agent.md",
-    ".github/agents/qa-engineer.agent.md",
-    ".github/agents/code-reviewer.agent.md",
-    ".github/skills/factory-handoff/SKILL.md",
-    ".github/skills/requirements-discovery/SKILL.md",
-    ".github/skills/factory-retro/SKILL.md",
-    "scripts/specialist_models.py",
-    "scripts/validate_specialist_profiles.py",
-    "scripts/check_factory_readiness.py",
-)
+EXPECTED_MANAGED = tuple(dict.fromkeys(
+    (*readiness.COPILOT_FILES, *readiness.COMMON_MANAGED_FILES)
+))
 INTEGRATION_OK = {
     "status": "ok",
     "default_integration": "copilot",
@@ -257,6 +247,18 @@ class WorkspaceInstallTests(InstallerTestCase):
         self.assertIn("[conflict]", output)
         self.assertIn("Nothing was written.", output)
 
+    def test_workspace_rejects_non_copilot_provider_modes_before_writes(self):
+        workspace = self.make_workspace()
+        before = self.tree_hash(workspace)
+        for provider in ("claude", "both"):
+            with self.subTest(provider=provider):
+                code, output = self.run_install(
+                    workspace, "--workspace", "--provider", provider
+                )
+                self.assertEqual(code, 2)
+                self.assertIn("workspace installation supports only", output)
+                self.assertEqual(self.tree_hash(workspace), before)
+
 
 class TargetValidationTests(InstallerTestCase):
     def test_nonexistent_directory_is_refused(self):
@@ -429,11 +431,14 @@ class PlanAndClassificationTests(InstallerTestCase):
         self.assertIn(f"Plan: {len(EXPECTED_MANAGED) - 1} create, 0 unchanged, 2 conflict", output)
 
     def test_existing_manifest_with_different_files_is_a_conflict(self):
-        path = self.write_target(MANIFEST, json.dumps({"version": 1, "files": {}}).encode())
+        path = self.write_target(
+            MANIFEST,
+            json.dumps({"version": 1, "source_revision": "test", "files": {}}).encode(),
+        )
         before = self.tree_hash(self.target)
         code, output = self.run_install(self.target)
-        self.assertEqual(code, 1, output)
-        self.assertIn(f"[conflict]  {MANIFEST}: different content", output)
+        self.assertEqual(code, 2, output)
+        self.assertIn("unsupported manifest", output)
         self.assertEqual(self.tree_hash(self.target), before)
         self.assertTrue(path.exists())
 
@@ -466,7 +471,10 @@ class PlanAndClassificationTests(InstallerTestCase):
         before = self.tree_hash(self.target)
         code, output = self.run_install(self.target, "--dry-run")
         self.assertEqual(code, 0, output)
-        self.assertIn(f"Plan: 0 create, {len(EXPECTED_MANAGED) + 1} unchanged, 0 conflict", output)
+        self.assertIn(
+            f"Plan: 0 create, {len(readiness.COPILOT_FILES) + 1} unchanged, 0 conflict",
+            output,
+        )
         self.assertEqual(self.tree_hash(self.target), before)
 
     def test_crlf_difference_alone_is_unchanged(self):
@@ -516,10 +524,10 @@ class InstallResultTests(InstallerTestCase):
         self.assertNotIn("FACTORY_X", env)
         self.assertNotIn("PYTHONPATH", env)
 
-    def test_managed_file_list_is_exactly_the_eleven_assets(self):
-        self.assertEqual(tuple(installer.MANAGED_FILES), EXPECTED_MANAGED)
+    def test_managed_file_list_contains_both_provider_groups(self):
+        self.assertEqual(tuple(installer.MANAGED_FILES), readiness.MANAGED_FILES)
         self.assertEqual(installer.MANIFEST_PATH, MANIFEST)
-        for relative in EXPECTED_MANAGED:
+        for relative in installer.MANAGED_FILES:
             self.assertTrue((installer.SOURCE_ROOT / relative).is_file(), relative)
 
     def test_installed_files_are_exact_copies_of_the_source(self):
@@ -649,6 +657,74 @@ class InstallResultTests(InstallerTestCase):
         self.assertEqual(victim.read_bytes(), self.source_bytes("scripts/specialist_models.py"))
         self.assertEqual(other.read_bytes(), before)
         self.assertIn("Installed 1 file(s).", output)
+
+
+class ProviderInstallTests(InstallerTestCase):
+    def test_claude_mode_installs_only_claude_factory_assets(self):
+        self.runner.integration = {
+            **INTEGRATION_OK,
+            "default_integration": "claude",
+            "installed_integrations": ["claude"],
+        }
+
+        code, output = self.run_install(self.target, "--provider", "claude")
+
+        self.assertEqual(code, 0, output)
+        document = json.loads((self.target / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(set(document["files"]), set(readiness.COMMON_MANAGED_FILES + readiness.CLAUDE_FILES))
+        self.assertTrue(all((self.target / path).is_file() for path in readiness.CLAUDE_FILES))
+        self.assertFalse(any((self.target / path).exists() for path in readiness.COPILOT_FILES))
+        self.assertIn("Factory providers installed after this operation: Claude", output)
+
+    def test_provider_mismatch_is_refused_before_any_project_write(self):
+        before = self.tree_hash(self.target)
+
+        code, output = self.run_install(self.target, "--provider", "claude")
+
+        self.assertEqual(code, 2)
+        self.assertIn("do not match active Spec Kit integration copilot", output)
+        self.assertIn("specify integration switch claude", output)
+        self.assertEqual(self.tree_hash(self.target), before)
+
+    def test_both_mode_records_both_factory_sets_with_one_active_integration(self):
+        code, output = self.run_install(self.target, "--provider", "both")
+
+        self.assertEqual(code, 0, output)
+        document = json.loads((self.target / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(document["files"]),
+            set(readiness.COMMON_MANAGED_FILES + readiness.COPILOT_FILES + readiness.CLAUDE_FILES),
+        )
+        self.assertEqual(self.runner.integration["installed_integrations"], ["copilot"])
+        self.assertIn("Factory providers installed after this operation: Copilot and Claude", output)
+
+    def test_add_provider_preserves_prior_provider_assets_and_customizations(self):
+        code, _ = self.run_install(self.target, "--provider", "copilot")
+        self.assertEqual(code, 0)
+        customized = self.target / ".github/agents/architect.agent.md"
+        with customized.open("ab") as handle:
+            handle.write(b"\nlocal customization\n")
+        prior_content = customized.read_bytes()
+        unrelated = self.target / "CLAUDE.md"
+        unrelated.write_text("project instructions\n", encoding="utf-8")
+        self.runner.integration = {
+            **INTEGRATION_OK,
+            "default_integration": "claude",
+            "installed_integrations": ["claude"],
+        }
+
+        code, output = self.run_install(self.target, "--provider", "claude")
+
+        self.assertEqual(code, 0, output)
+        document = json.loads((self.target / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(document["files"]),
+            set(readiness.COMMON_MANAGED_FILES + readiness.COPILOT_FILES + readiness.CLAUDE_FILES),
+        )
+        self.assertEqual(customized.read_bytes(), prior_content)
+        self.assertEqual(unrelated.read_text(encoding="utf-8"), "project instructions\n")
+        self.assertTrue(all((self.target / path).is_file() for path in readiness.CLAUDE_FILES))
+        self.assertIn("updated 1 manifest(s)", output)
 
 
 class ExcludeTests(InstallerTestCase):

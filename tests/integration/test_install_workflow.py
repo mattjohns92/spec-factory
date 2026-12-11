@@ -21,9 +21,9 @@ INSTALLER = FACTORY_ROOT / "scripts" / "install_factory.py"
 ENTRY = "/.factory/model-preferences.json"
 PREFERENCES = ".factory/model-preferences.json"
 MANIFEST = readiness.MANIFEST_PATH
-MANAGED = tuple(readiness.MANAGED_FILES)
+MANAGED = tuple((*readiness.COPILOT_FILES, *readiness.COMMON_MANAGED_FILES))
 INSTALLED = set(MANAGED) | {MANIFEST}
-SPECIFY_INIT = ["specify", "init", "--here", "--force", "--non-interactive", "--integration", "copilot"]
+SPECIFY_INIT = ["specify", "init", "--here", "--non-interactive", "--integration", "copilot"]
 FAIL_LINE = re.compile(r"^\[FAIL\]\s+(\S+?):", re.MULTILINE)
 BLOCK_YAML = (
     "import os, runpy, sys\n"
@@ -35,7 +35,7 @@ BLOCK_YAML = (
 )
 IDENTITY = ["-c", "user.name=tester", "-c", "user.email=tester@example.invalid", "-c", "commit.gpgsign=false"]
 
-TEMPLATE = None
+TEMPLATES = {}
 _TEMPLATE_DIRECTORY = None
 
 
@@ -101,19 +101,22 @@ def only_files(entries):
 
 
 def setUpModule():
-    global TEMPLATE, _TEMPLATE_DIRECTORY
+    global TEMPLATES, _TEMPLATE_DIRECTORY
     if shutil.which("specify") is None:
         raise unittest.SkipTest("the specify CLI is not on PATH; real Spec Kit initialization is required")
     if shutil.which("git") is None:
         raise RuntimeError("git is required for the real installer acceptance suite")
     _TEMPLATE_DIRECTORY = os.path.realpath(tempfile.mkdtemp())
-    TEMPLATE = Path(_TEMPLATE_DIRECTORY) / "template"
-    TEMPLATE.mkdir()
-    git(TEMPLATE, "init", "-q", str(TEMPLATE))
-    result = run(SPECIFY_INIT, cwd=TEMPLATE)
-    if result.returncode != 0:
-        remove_tree(_TEMPLATE_DIRECTORY)
-        raise RuntimeError(f"specify init failed: {result.stdout}{result.stderr}")
+    for integration in ("copilot", "claude"):
+        template = Path(_TEMPLATE_DIRECTORY) / integration
+        template.mkdir()
+        arguments = [*SPECIFY_INIT[:-1], integration]
+        result = run(arguments, cwd=template)
+        if result.returncode != 0:
+            remove_tree(_TEMPLATE_DIRECTORY)
+            raise RuntimeError(f"specify init for {integration} failed: {result.stdout}{result.stderr}")
+        git(template, "init", "-q", str(template))
+        TEMPLATES[integration] = template
 
 
 def tearDownModule():
@@ -126,9 +129,9 @@ class WorkflowCase(unittest.TestCase):
         self.base = Path(os.path.realpath(tempfile.mkdtemp()))
         self.addCleanup(remove_tree, self.base)
 
-    def spec_kit_repo(self, name="repo"):
+    def spec_kit_repo(self, name="repo", integration="copilot"):
         path = self.base / name
-        shutil.copytree(TEMPLATE, path, symlinks=True)
+        shutil.copytree(TEMPLATES[integration], path, symlinks=True)
         return path
 
     def plain_repo(self, name="plain"):
@@ -197,6 +200,34 @@ class InstallScenarioTests(WorkflowCase):
         self.assertNotIn("[FAIL]", installed.stdout)
         self.assertIn("Verdict: ready with limitations", installed.stdout)
 
+    def test_a1c_both_factory_assets_install_without_both_spec_kit_integrations(self):
+        repo = self.spec_kit_repo()
+        result = self.install(repo, "--provider", "both")
+
+        self.assert_install_ok(result)
+        document = json.loads((repo / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(
+            set(document["files"]),
+            set(readiness.COMMON_MANAGED_FILES + readiness.COPILOT_FILES + readiness.CLAUDE_FILES),
+        )
+        self.assertTrue(all((repo / path).is_file() for path in readiness.COPILOT_FILES))
+        self.assertTrue(all((repo / path).is_file() for path in readiness.CLAUDE_FILES))
+        self.assertIn("Factory providers installed: Copilot and Claude", result.stdout)
+
+    def test_factory_install_preserves_active_claude_spec_kit_integration(self):
+        repo = self.spec_kit_repo(integration="claude")
+        before = run(["specify", "integration", "status", "--json"], cwd=repo)
+        self.assertEqual(before.returncode, 0, before.stdout + before.stderr)
+        before_status = json.loads(before.stdout)
+        self.assertEqual(before_status["default_integration"], "claude")
+
+        result = self.install(repo, "--provider", "both")
+        self.assert_install_ok(result)
+
+        after = run(["specify", "integration", "status", "--json"], cwd=repo)
+        self.assertEqual(after.returncode, 0, after.stdout + after.stderr)
+        self.assertEqual(json.loads(after.stdout), before_status)
+
     def test_a1b_repository_without_spec_kit_is_refused_and_nothing_is_written(self):
         repo = self.plain_repo()
         before = snapshot(repo)
@@ -211,6 +242,16 @@ class InstallScenarioTests(WorkflowCase):
 
     def test_a2_spec_kit_repository_with_uncommitted_user_files_changes_only_managed_paths(self):
         repo = self.spec_kit_repo()
+        accepted_records = {
+            "specs/019-accepted-feature/spec.md": b"# Approved feature\n",
+            "specs/019-accepted-feature/plan.md": b"# Approved plan\n",
+            "specs/019-accepted-feature/tasks.md": b"- [x] T001 Complete\n",
+            "specs/019-accepted-feature/stories/us-001/summary.md": b"Status: accepted\n",
+        }
+        for relative_path, content in accepted_records.items():
+            path = repo / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
         (repo / "README.md").write_bytes(b"readme\n")
         git(repo, "add", "README.md")
         self.commit(repo)
@@ -237,9 +278,11 @@ class InstallScenarioTests(WorkflowCase):
         self.assertEqual(added, INSTALLED)
         self.assertEqual(changed, {".git/info/exclude"})
         self.assertEqual(removed, set())
+        for relative_path, content in accepted_records.items():
+            self.assertEqual((repo / relative_path).read_bytes(), content)
 
         exclude_now = (repo / ".git" / "info" / "exclude").read_bytes()
-        template_exclude = (TEMPLATE / ".git" / "info" / "exclude").read_bytes()
+        template_exclude = (TEMPLATES["copilot"] / ".git" / "info" / "exclude").read_bytes()
         self.assertTrue(exclude_now.startswith(template_exclude))
         self.assertEqual(exclude_now[len(template_exclude):].strip(), ENTRY.encode())
         self.assertEqual(exclude_now.count(ENTRY.encode()), 1)
@@ -258,6 +301,23 @@ class InstallScenarioTests(WorkflowCase):
         self.assert_install_ok(result)
         added = set(only_files(snapshot(repo))) - set(before)
         self.assertEqual(added, INSTALLED)
+
+    def test_a2b_both_adds_claude_without_replacing_prior_factory_or_project_files(self):
+        repo = self.spec_kit_repo()
+        self.assert_install_ok(self.install(repo))
+        customization = repo / ".github/copilot-instructions.md"
+        customization.write_text("owner project instructions\n", encoding="utf-8")
+        prior = {path: (repo / path).read_bytes() for path in MANAGED}
+
+        result = self.install(repo, "--provider", "both")
+
+        self.assert_install_ok(result)
+        self.assertEqual(customization.read_text(encoding="utf-8"), "owner project instructions\n")
+        for path, content in prior.items():
+            self.assertEqual((repo / path).read_bytes(), content, path)
+        self.assertTrue(all((repo / path).is_file() for path in readiness.CLAUDE_FILES))
+        document = json.loads((repo / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(set(document["files"]), set(prior) | set(readiness.CLAUDE_FILES))
 
     def test_a3_conflicting_agent_and_skill_are_refused_and_nothing_is_written(self):
         repo = self.spec_kit_repo()
@@ -282,6 +342,16 @@ class InstallScenarioTests(WorkflowCase):
             self.assertEqual((repo / relative).read_bytes(), data)
         self.assertFalse((repo / "scripts").exists())
         self.assertFalse((repo / MANIFEST).exists())
+
+    def test_a3b_workspace_provider_selection_is_copilot_only(self):
+        workspace = self.base / "workspace"
+        workspace.mkdir()
+        before = snapshot(workspace)
+        for provider in ("claude", "both"):
+            result = self.install(workspace, "--workspace", "--provider", provider)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn("workspace installation supports only", result.stdout)
+            self.assertEqual(snapshot(workspace), before)
 
     def test_a3_same_named_skill_directory_is_refused_and_nothing_is_written(self):
         repo = self.spec_kit_repo()
@@ -546,7 +616,7 @@ class RelocationTests(WorkflowCase):
         after = self.tool_runs(target, blocked=True)
         self.assertEqual(after, before)
         self.assertEqual(after["validator"][0], 0)
-        self.assertIn("All five specialist profiles are valid.", after["validator"][1])
+        self.assertIn("valid for Copilot.", after["validator"][1])
         self.assertIn("[PASS] speckit-config", after["readiness"][1])
         self.assert_readiness_ok(after["readiness"][1], after["readiness"][0])
         self.assertIn("Verdict: ready with limitations", after["readiness"][1])

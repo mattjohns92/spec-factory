@@ -26,6 +26,7 @@ from tests.unit.test_installer import FakeReadiness, Runner, specify_on_path  # 
 
 
 MANAGED = readiness.MANAGED_FILES
+WORKSPACE_MANAGED = (*readiness.COMMON_MANAGED_FILES, *readiness.COPILOT_FILES)
 MANIFEST = readiness.MANIFEST_PATH
 PREFERENCES = readiness.PREFERENCES_PATH
 WORKSPACE_INDEX = readiness.WORKSPACE_MANIFEST_PATH
@@ -80,14 +81,16 @@ class UpgradeCase(unittest.TestCase):
 
     def install_old(self, root, workspace=False):
         """Install with the current engine, then rewrite managed files and manifest as an older release."""
+        mode = ["--workspace"] if workspace else ["--provider", "both"]
         code = installer.main(
-            ["--target", str(root), *(["--workspace"] if workspace else [])],
+            ["--target", str(root), *mode],
             runner=self.runner, environment={"PATH": ""}, which=specify_on_path,
             stdout=io.StringIO(), readiness_runner=FakeReadiness(),
         )
         self.assertEqual(code, 0)
         manifest = json.loads((root / MANIFEST).read_text(encoding="utf-8"))
-        for relative in MANAGED:
+        managed = WORKSPACE_MANAGED if workspace else MANAGED
+        for relative in (path for path in manifest["files"] if path in managed):
             data = f"old {OLD_VERSION} {relative}\n".encode()
             (root / relative).write_bytes(data)
             manifest["files"][relative] = installer.fingerprint(data)
@@ -109,16 +112,22 @@ class UpgradeCase(unittest.TestCase):
         if "--recover" not in extra:
             stream = io.StringIO()
             replace = [extra[index + 1] for index, flag in enumerate(extra) if flag == "--replace"]
+            workspace = (root / WORKSPACE_INDEX).exists()
+            managed = WORKSPACE_MANAGED if workspace else MANAGED
+            provider = "copilot" if workspace else "both"
 
             def refuse(text):
                 print(f"Refused: {text} Nothing was written.", file=stream)
                 return 2
 
-            code = upgrade._legacy_upgrade(
-                str(root), Namespace(replace=replace, dry_run="--dry-run" in extra),
-                installer._scrubbed(self.runner), lambda text="": print(text, file=stream),
-                refuse, readiness_runner or self.readiness, {"PATH": ""},
-            )
+            with mock.patch.object(upgrade, "MANAGED_FILES", managed), mock.patch.object(
+                installer, "_read_source_files", return_value=installer._read_source_files(provider)
+            ):
+                code = upgrade._legacy_upgrade(
+                    str(root), Namespace(replace=replace, dry_run="--dry-run" in extra),
+                    installer._scrubbed(self.runner), lambda text="": print(text, file=stream),
+                    refuse, readiness_runner or self.readiness, {"PATH": ""},
+                )
             return code, stream.getvalue()
         return self.run_engine(root, *extra, readiness_runner=readiness_runner)
 
@@ -827,24 +836,24 @@ class WorkspaceUpgradeTests(UpgradeCase):
         self.assertEqual(self.snapshot(self.root, skip=()), before)
 
     def move_workspace_to_windows_length(self, longest_path_length):
-        longest_relative = max(len(relative) for relative in (*MANAGED, MANIFEST))
+        longest_relative = max(len(relative) for relative in (*WORKSPACE_MANAGED, MANIFEST))
         parent = self.base / ("x" * (longest_path_length - len(str(self.root)) - longest_relative - 2))
         parent.mkdir()
         short = self.root
         short.rename(parent / "workspace")
         self.root = parent / "workspace"
         self.addCleanup(os.rename, upgrade._extended_path(str(self.root)), str(short))
-        self.assertEqual(max(len(str(self.root / relative)) for relative in (*MANAGED, MANIFEST)), longest_path_length)
+        self.assertEqual(max(len(str(self.root / relative)) for relative in (*WORKSPACE_MANAGED, MANIFEST)), longest_path_length)
 
     @unittest.skipUnless(os.name == "nt", "Windows legacy path limit")
     def test_upgrade_stages_and_publishes_beyond_windows_legacy_limit(self):
         self.move_workspace_to_windows_length(249)
         self.assertGreaterEqual(max(len(str((self.root / relative).parent)) + len("/.sf-upgrade-") + 32
-                                    for relative in (*MANAGED, MANIFEST)), 260)
+                                    for relative in (*WORKSPACE_MANAGED, MANIFEST)), 260)
         base, problem = upgrade._backup_base(str(self.root), installer._scrubbed(self.runner))
         self.assertIsNone(problem)
         self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
-        originals = {relative: (self.root / relative).read_bytes() for relative in (*MANAGED, MANIFEST)}
+        originals = {relative: (self.root / relative).read_bytes() for relative in (*WORKSPACE_MANAGED, MANIFEST)}
 
         code, output = self.run_upgrade(self.root)
 
@@ -852,7 +861,7 @@ class WorkspaceUpgradeTests(UpgradeCase):
         (backup,) = (path for path in Path(base).iterdir() if path.is_dir())
         for relative, original in originals.items():
             self.assertEqual((backup / "files" / relative).read_bytes(), original)
-        for relative in MANAGED:
+        for relative in WORKSPACE_MANAGED:
             self.assertEqual((self.root / relative).read_bytes(), self.source(relative))
 
     @unittest.skipUnless(os.name == "nt", "Windows legacy path limit")
@@ -874,14 +883,14 @@ class WorkspaceUpgradeTests(UpgradeCase):
         self.root.rename(parent / "workspace")
         self.root = parent / "workspace"
         self.children = [self.root / "services/api", self.root / "clients/web"]
-        originals = {relative: (self.root / relative).read_bytes() for relative in (*MANAGED, MANIFEST)}
+        originals = {relative: (self.root / relative).read_bytes() for relative in (*WORKSPACE_MANAGED, MANIFEST)}
         children = self.child_state()
         base, problem = upgrade._backup_base(str(self.root), installer._scrubbed(self.runner))
         self.assertIsNone(problem)
         self.addCleanup(lambda: shutil.rmtree(base, ignore_errors=True))
         if os.name == "nt":
             self.assertTrue(base.startswith("\\\\?\\"))
-            self.assertGreater(len(os.path.join(base, "x" * 70, "files", *MANAGED[0].split("/"))), 260)
+            self.assertGreater(len(os.path.join(base, "x" * 70, "files", *WORKSPACE_MANAGED[0].split("/"))), 260)
 
         before = self.snapshot(self.root, skip=("upgrade-backups",))
         self.assertEqual(self.run_upgrade(self.root, "--dry-run")[0], 0)
@@ -925,7 +934,7 @@ class WorkspaceUpgradeTests(UpgradeCase):
 
         def fail_at_manifest(relative):
             if relative == MANIFEST:
-                self.assertEqual((self.root / MANAGED[0]).read_bytes(), self.source(MANAGED[0]))
+                self.assertEqual((self.root / WORKSPACE_MANAGED[0]).read_bytes(), self.source(WORKSPACE_MANAGED[0]))
                 raise OSError("simulated failure after managed writes")
 
         with mock.patch.object(upgrade, "_before_apply", side_effect=fail_at_manifest):
@@ -945,7 +954,7 @@ class WorkspaceUpgradeTests(UpgradeCase):
 
         self.assertEqual(code, 0, output)
         self.assertIn("Mode: Gitless workspace", output)
-        for relative in MANAGED:
+        for relative in WORKSPACE_MANAGED:
             self.assertEqual((self.root / relative).read_bytes(), self.source(relative))
         self.assertEqual((self.root / WORKSPACE_INDEX).read_bytes(), index)
         self.assertEqual((self.root / PREFERENCES).read_bytes(), self.preferences)
@@ -953,7 +962,7 @@ class WorkspaceUpgradeTests(UpgradeCase):
         self.assertFalse((self.root / ".git").exists())
         manifest = json.loads((self.root / MANIFEST).read_text(encoding="utf-8"))
         self.assertEqual(manifest["files"][WORKSPACE_INDEX], installer.fingerprint(index))
-        self.assertEqual(set(manifest["files"]), {*MANAGED, WORKSPACE_INDEX})
+        self.assertEqual(set(manifest["files"]), {*WORKSPACE_MANAGED, WORKSPACE_INDEX})
         self.assertEqual(self.readiness.calls, [str(self.root)])
         self.assertIn(f"{WORKSPACE_INDEX}: never modified", output)
 
@@ -962,7 +971,7 @@ class WorkspaceUpgradeTests(UpgradeCase):
         self.assertEqual(self.run_upgrade(self.root, "--dry-run")[0], 0)
         self.assertEqual(self.snapshot(self.root), before)
 
-        (self.root / MANAGED[0]).write_text("custom\n", encoding="utf-8")
+        (self.root / WORKSPACE_MANAGED[0]).write_text("custom\n", encoding="utf-8")
         before = self.snapshot(self.root)
         code, output = self.run_upgrade(self.root)
         self.assertEqual(code, 1, output)

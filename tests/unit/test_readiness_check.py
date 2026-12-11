@@ -95,10 +95,14 @@ class ReadinessCheckTests(unittest.TestCase):
             if name == "code-reviewer.agent.md":
                 frontmatter = (
                     "name: Code Reviewer\ndescription: Reviews.\n"
+                    "include-custom-instructions: true\n"
                     "strict-tools-list: true\ntools: [read, grep, glob]"
                 )
             else:
-                frontmatter = f"name: {name}\ndescription: Specialist."
+                frontmatter = (
+                    f"name: {name}\ndescription: Specialist.\n"
+                    "include-custom-instructions: true"
+                )
         self.write(f".github/agents/{name}", f"---\n{frontmatter}\n---\nBody.\n")
 
     def build_fixture(self):
@@ -108,6 +112,10 @@ class ReadinessCheckTests(unittest.TestCase):
         self.write(".specify/feature.json", json.dumps({"feature_directory": "specs\\001-x"}))
         for name in PROFILE_PATHS:
             self.write_profile(name)
+        self.write(
+            ".github/instructions/software-factory.instructions.md",
+            '---\napplyTo: "**"\n---\n\n# Shared Software Factory Policy\n',
+        )
         self.write(
             ".github/skills/factory-handoff/SKILL.md",
             "---\nname: factory-handoff\ndescription: Handoffs.\n---\nBody\n",
@@ -181,8 +189,7 @@ class ReadinessCheckTests(unittest.TestCase):
         self.assert_status("specialist-profiles", readiness.PASS)
         self.assertEqual(
             self.results()["specialist-profiles"].finding,
-            "five specialist profiles and the factory-handoff, factory-retro, and "
-            "requirements-discovery skills are valid",
+            "native profiles, shared instructions, and Factory skills are valid for copilot",
         )
 
     def test_workspace_discovery_reports_nested_repositories_and_working_tree_state(self):
@@ -609,6 +616,7 @@ class ReadinessCheckTests(unittest.TestCase):
         self.write_profile(
             "code-reviewer.agent.md",
             'name: Code Reviewer\ndescription: Reviews.\n'
+            'include-custom-instructions: true\n'
             'strict-tools-list: true\ntools: ["read", "grep", "glob"]',
         )
         with mock.patch.object(validate_specialist_profiles, "yaml", None):
@@ -785,16 +793,20 @@ class InstalledModeTests(unittest.TestCase):
     def setUp(self):
         ReadinessCheckTests.setUp(self)
         self.runner = InstalledRunner()
-        for relative in readiness.MANAGED_FILES:
+        managed = readiness.COMMON_MANAGED_FILES + readiness.COPILOT_FILES
+        for relative in managed:
             if not (self.root / relative).exists():
                 shipped = REPOSITORY_ROOT / relative
-                self.write(relative, shipped.read_text(encoding="utf-8") if relative.endswith(".json") else f"# {relative}\n")
+                if shipped.is_file():
+                    self.write(relative, shipped.read_text(encoding="utf-8"))
+                else:
+                    self.write(relative, f"# {relative}\n")
         self.write_manifest()
 
     def manifest_files(self):
         return {
             relative: readiness.fingerprint((self.root / relative).read_bytes())
-            for relative in readiness.MANAGED_FILES
+            for relative in readiness.COMMON_MANAGED_FILES + readiness.COPILOT_FILES
         }
 
     def write_manifest(self, document=None):
@@ -816,10 +828,37 @@ class InstalledModeTests(unittest.TestCase):
         self.assertIn("workspace repository index", result.finding)
         self.assertEqual(self.runner.git_calls, [])
 
+    def test_readiness_distinguishes_factory_providers_from_active_spec_kit_integration(self):
+        result = self.results()
+        self.assertIn("Factory providers installed: Copilot", result["install-manifest"].finding)
+        self.assertIn("active integration: copilot", result["speckit-config"].finding)
+
+    def test_readiness_reports_both_factory_sets_with_one_active_spec_kit_integration(self):
+        files = self.manifest_files()
+        for relative in readiness.CLAUDE_FILES:
+            data = (REPOSITORY_ROOT / relative).read_bytes()
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            files[relative] = readiness.fingerprint(data)
+        self.write_manifest({"version": 1, "source_revision": "test", "files": files})
+        self.runner.integration = {
+            **INTEGRATION_OK,
+            "default_integration": "copilot",
+            "installed_integrations": ["copilot"],
+        }
+
+        result = self.results()
+
+        self.assertEqual(result["install-manifest"].status, readiness.PASS)
+        self.assertIn("Factory providers installed: Copilot and Claude", result["install-manifest"].finding)
+        self.assertIn("active integration: copilot", result["speckit-config"].finding)
+        self.assertEqual(result["specialist-profiles"].status, readiness.PASS)
+
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 11)
+        self.assertEqual(len(readiness.MANAGED_FILES), 21)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()
@@ -1003,34 +1042,14 @@ class InstalledModeTests(unittest.TestCase):
                 )
         self.assert_manifest_invalid({"version": 1, "source_revision": "unknown"})
 
-    def test_retained_records_are_validated_and_mixed_is_not_claimed_current(self):
+    def test_unrecognized_retained_paths_are_refused(self):
         historical = "scripts/formerly-managed.py"
         path = self.write(historical, "older\n")
         files = self.manifest_files()
         files[historical] = readiness.fingerprint(path.read_bytes())
-        self.write_manifest({"version": 1, "source_revision": "older", "files": files})
-        result = readiness.check_install_manifest(self.root, self.runner)
-        self.assertEqual(result.status, readiness.PASS)
-        self.assertIn("retained", result.finding.lower())
-        self.write_manifest({"version": 1, "source_revision": "mixed", "files": files})
-        result = readiness.check_install_manifest(self.root, self.runner)
-        self.assertEqual(result.status, readiness.NOT_VERIFIED)
-        self.assertIn("mixed", result.finding.lower())
-        self.assertIn("retained", result.finding.lower())
-        self.runner.ignore_returncode = 1
-        result = readiness.check_install_manifest(self.root, self.runner)
-        self.assertEqual(result.status, readiness.NOT_VERIFIED)
-        self.assertIn(readiness.PREFERENCES_PATH, result.finding)
-        self.assertIn("re-run the installer", result.next_step)
-        self.runner.ignore_returncode = 0
-        path.write_text("customized\n", encoding="utf-8")
-        result = readiness.check_install_manifest(self.root, self.runner)
-        self.assertEqual(result.status, readiness.FAIL)
-        self.assertIn(historical, result.finding)
-        path.unlink()
-        result = readiness.check_install_manifest(self.root, self.runner)
-        self.assertEqual(result.status, readiness.FAIL)
-        self.assertIn(historical, result.finding)
+        self.assert_manifest_invalid(
+            {"version": 1, "source_revision": "older", "files": files}
+        )
 
     def test_unsafe_or_malformed_retained_records_are_rejected_without_reads(self):
         original = self.manifest_files()

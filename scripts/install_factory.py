@@ -123,6 +123,33 @@ def _create_exclusive(path, data):
             pass
 
 
+def _replace_verified(path, data, expected):
+    """Atomically update the manifest only while its validated bytes remain unchanged."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp = _temp_name(path)
+    _remove_leftover_temp(temp)
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | _O_BINARY, 0o666)
+    try:
+        _write_all(fd, data)
+        _before_publish(Path(path))
+        try:
+            mode = os.lstat(path).st_mode
+            if not stat.S_ISREG(mode):
+                raise _Appeared(path)
+            with open(path, "rb") as handle:
+                current = handle.read()
+        except OSError:
+            raise _Appeared(path) from None
+        if current != expected:
+            raise _Appeared(path)
+        os.replace(temp, path)
+    finally:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+
+
 def _scrubbed(runner):
     """Wrap a runner so repository-selecting Git variables never reach its subprocess."""
 
@@ -246,8 +273,8 @@ def _ignored(runner, target, path):
     return None, None, f"git check-ignore exited with status {completed.returncode}"
 
 
-def _ignored_managed_paths(runner, target):
-    paths = [path for path in MANAGED_FILES]
+def _ignored_managed_paths(runner, target, managed_files=None):
+    paths = list(MANAGED_FILES if managed_files is None else managed_files)
     completed, error = _git_status(runner, target, "check-ignore", "-v", "--no-index", "--", *paths)
     if error or completed.returncode not in (0, 1):
         return None
@@ -385,9 +412,18 @@ def _is_factory_source_checkout(path):
     )
 
 
-def _read_source_files():
+def _read_source_files(provider=None):
     files = {}
-    for relative in MANAGED_FILES:
+    if provider is None:
+        # Refresh retains its existing Copilot-only inventory until its story updates it.
+        paths = readiness.LEGACY_COPILOT_FILES
+    else:
+        providers = ("copilot", "claude") if provider == "both" else (provider,)
+        paths = tuple(dict.fromkeys((
+            *(path for name in providers for path in readiness.PROVIDER_FILES[name]),
+            *readiness.COMMON_MANAGED_FILES,
+        )))
+    for relative in paths:
         if relative.startswith("/") or ".." in relative.split("/"):
             raise ValueError(f"unsafe managed path: {relative}")
         path = SOURCE_ROOT / relative
@@ -414,31 +450,56 @@ def _run_readiness(target, environment):
     )
 
 
-def _spec_kit_refusal(runner, target, which):
+def _spec_kit_refusal(runner, target, which, provider):
     root = Path(target)
     specify, executable = readiness.check_specify(root, runner, which)
-    speckit = readiness.check_speckit(root, runner, executable, require_pointer=False)
+    speckit = readiness.check_speckit(
+        root, runner, executable, require_pointer=False, provider_mode=provider
+    )
     findings = [r.finding for r in (specify, speckit) if r.status == readiness.FAIL]
     return "; ".join(findings) if findings else None
 
 
 def _validate_manifest(root):
-    """Return an error text for an unsupported existing manifest, else None."""
+    """Return (document, bytes, error) for an existing version-1 manifest."""
     path = os.path.join(root, *MANIFEST_PATH.split("/"))
-    state, reason = _classify(root, MANIFEST_PATH, lambda data: True)
+    observed = []
+    state, reason = _classify(root, MANIFEST_PATH, lambda data: observed.append(data) or True)
     if state == "conflict" and reason == "not a regular file (unreadable)":
-        return "it could not be read"
+        return None, None, "it could not be read"
     # A link or other non-regular file is an ordinary conflict, reported by the plan.
     if state != "unchanged":
-        return None
+        return None, None, None
+    content = observed[0]
     try:
-        with open(path, "rb") as handle:
-            data = json.loads(handle.read().decode("utf-8"))
-    except (OSError, UnicodeError, ValueError):
-        return "it is not valid JSON"
-    if not isinstance(data, dict) or type(data.get("version")) is not int or data["version"] != 1:
-        return "it is not a version 1 manifest object"
-    return None
+        document = json.loads(content.decode("utf-8"), object_pairs_hook=readiness._unique_manifest_pairs)
+    except (UnicodeError, ValueError):
+        return None, content, "it is not valid JSON"
+    files = document.get("files") if isinstance(document, dict) else None
+    known = set(readiness.MANAGED_FILES) | {readiness.WORKSPACE_MANIFEST_PATH}
+    if (
+        not isinstance(document, dict)
+        or type(document.get("version")) is not int
+        or document["version"] != 1
+        or not isinstance(files, dict)
+        or not isinstance(document.get("source_revision"), str)
+        or not document["source_revision"].strip()
+        or not set(files).issubset(known)
+        or any(
+            not readiness._valid_manifest_path(relative)
+            or not isinstance(value, str)
+            or not readiness._FINGERPRINT_PATTERN.fullmatch(value)
+            for relative, value in files.items()
+        )
+        or len({relative.casefold() for relative in files}) != len(files)
+    ):
+        return None, content, "it is not a valid version 1 manifest object"
+    provider_files = {path: value for path, value in files.items()
+                      if path != readiness.WORKSPACE_MANIFEST_PATH}
+    _, problem = readiness._manifest_providers(provider_files)
+    if problem:
+        return None, content, problem
+    return document, content, None
 
 
 def _validate_workspace_manifest(root):
@@ -485,14 +546,18 @@ def main(
     )
     parser.add_argument("--target", required=True, help="root directory of a Git working tree or Gitless workspace")
     parser.add_argument("--workspace", action="store_true", help="install once at a Gitless root with multiple child repositories")
+    parser.add_argument("--provider", choices=("copilot", "claude", "both"), default="copilot")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
     try:
         arguments = parser.parse_args(argv)
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 2
 
+    if arguments.workspace and arguments.provider != "copilot":
+        return refuse("Refused: workspace installation supports only --provider copilot. Nothing was written.")
+
     try:
-        sources = _read_source_files()
+        sources = _read_source_files(arguments.provider)
     except (OSError, ValueError) as error:
         return refuse(
             f"Refused: a managed source file is missing or unusable ({type(error).__name__}: {error})."
@@ -530,11 +595,21 @@ def main(
             "Refused: the target is the Software Factory source checkout. Nothing was written."
         )
 
-    problem = _validate_manifest(target)
+    previous_manifest, previous_bytes, problem = _validate_manifest(target)
     if problem:
         return refuse(
             f"Refused: {MANIFEST_PATH} is an unsupported manifest ({problem}). Nothing was written."
         )
+    if previous_manifest is not None:
+        recorded = previous_manifest.get("files", {})
+        sources = {
+            path: data for path, data in sources.items()
+            if (
+                path not in readiness.COMMON_MANAGED_FILES
+                or path not in recorded
+                or not os.path.lexists(os.path.join(target, *path.split("/")))
+            )
+        }
 
     if arguments.workspace:
         problem = _validate_workspace_manifest(target)
@@ -562,15 +637,17 @@ def main(
                 "must be shareable.\nNothing was written. Adjust that ignore rule, then re-run."
             )
 
-    findings = _spec_kit_refusal(runner, target, which)
+    findings = _spec_kit_refusal(runner, target, which, arguments.provider)
     if findings:
         return refuse(
-            f"Refused: this repository has no valid Spec Kit Copilot integration ({findings}).\n"
+            f"Refused: this repository has no supported Spec Kit integration for "
+            f"--provider {arguments.provider} ({findings}).\n"
             "Nothing was written. Review the official existing-project guidance, initialize or "
             "repair Spec Kit manually, then re-run."
         )
 
-    files = {relative: fingerprint(data) for relative, data in sources.items()}
+    files = dict(previous_manifest.get("files", {})) if previous_manifest else {}
+    files.update({relative: fingerprint(data) for relative, data in sources.items()})
     workspace_data = None
     if arguments.workspace:
         workspace_document = {
@@ -589,10 +666,13 @@ def main(
         return isinstance(document, dict) and document.get("files") == files
 
     entries = []
-    for relative in MANAGED_FILES:
+    for relative in sources:
         matches = lambda data, r=relative: fingerprint(data) == files[r]
         entries.append((relative, *_classify(target, relative, matches), sources[relative]))
-    entries.append((MANIFEST_PATH, *_classify(target, MANIFEST_PATH, manifest_matches), manifest))
+    manifest_state, manifest_reason = _classify(target, MANIFEST_PATH, manifest_matches)
+    if previous_manifest is not None and previous_manifest.get("files") != files:
+        manifest_state, manifest_reason = "update", None
+    entries.append((MANIFEST_PATH, manifest_state, manifest_reason, manifest))
     if workspace_data is not None:
         workspace_matches = lambda data: fingerprint(data) == files[readiness.WORKSPACE_MANIFEST_PATH]
         entries.append((readiness.WORKSPACE_MANIFEST_PATH,
@@ -601,9 +681,15 @@ def main(
     conflicts = [(relative, reason) for relative, state, reason, _ in entries if state == "conflict"]
 
     exclude = _plan_exclude(runner, target) if not arguments.workspace else {"state": "not-applicable"}
-    warnings = _ignored_managed_paths(runner, target) or []
+    warnings = _ignored_managed_paths(runner, target, sources) or []
 
     emit(f"Target: {target}")
+    planned_providers, _ = readiness._manifest_providers(files)
+    emit(f"Requested Factory provider mode: {arguments.provider}")
+    emit(
+        "Factory providers installed after this operation: "
+        + " and ".join(provider.title() for provider in planned_providers)
+    )
     for relative, state, reason, _ in entries:
         if state == "conflict":
             emit(f"[conflict]  {relative}: {reason}")
@@ -632,7 +718,7 @@ def main(
     for path, rule in warnings:
         emit(f"[warning]   {path} is ignored by {rule}; it will not be shared")
     counts = {
-        state: sum(1 for entry in entries if entry[1] == state) for state in ("create", "unchanged")
+        state: sum(1 for entry in entries if entry[1] == state) for state in ("create", "unchanged", "update")
     }
     emit(f"Plan: {counts['create']} create, {counts['unchanged']} unchanged, {len(conflicts)} conflict")
 
@@ -698,6 +784,21 @@ def main(
         created.append(relative)
         emit(f"[created]   {relative}")
 
+    updated = []
+    for relative, state, _, data in entries:
+        if state != "update":
+            continue
+        try:
+            _replace_verified(
+                os.path.join(target, *relative.split("/")), data, previous_bytes
+            )
+        except _Appeared:
+            return fail(f"[conflict]  {relative}: changed during installation")
+        except OSError as error:
+            return fail(f"error: {relative} could not be updated ({type(error).__name__})")
+        updated.append(relative)
+        emit(f"[updated]   {relative}")
+
     if not arguments.workspace:
         ignored, _, error = _ignored(runner, target, PREFERENCES_PATH)
         manifest_ignored, _, manifest_error = _ignored(runner, target, MANIFEST_PATH)
@@ -709,8 +810,10 @@ def main(
                 emit(f"    {MANIFEST_PATH} is not verified as shareable ({manifest_error or 'it is ignored'}).")
             return 1
 
-    if not created and exclude["state"] != "append":
+    if not created and not updated and exclude["state"] != "append":
         emit("already installed: nothing to change.")
+    elif updated:
+        emit(f"Installed {len(created)} file(s); updated {len(updated)} manifest(s).")
     else:
         emit(f"Installed {len(created)} file(s).")
 

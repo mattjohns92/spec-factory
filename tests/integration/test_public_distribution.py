@@ -28,6 +28,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 PROJECT_ROOT = REPOSITORY_ROOT
+ASSETS = PROJECT_ROOT / "src" / "specfactory" / "assets"
 sys.path.insert(0, str(REPOSITORY_ROOT / "scripts"))
 
 import check_factory_readiness as readiness  # noqa: E402
@@ -40,11 +41,21 @@ with open(PROJECT_ROOT / "pyproject.toml", "rb") as _handle:
 CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py")
 ASSET_FILES = (
     "BUNDLE_VERSION",
+    ".claude/agents/architect.md",
+    ".claude/agents/code-reviewer.md",
+    ".claude/agents/engineer.md",
+    ".claude/agents/factory-lead.md",
+    ".claude/agents/qa-engineer.md",
+    ".claude/rules/software-factory.md",
+    ".claude/skills/factory-handoff/SKILL.md",
+    ".claude/skills/factory-retro/SKILL.md",
+    ".claude/skills/requirements-discovery/SKILL.md",
     ".github/agents/architect.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/agents/engineer.agent.md",
     ".github/agents/factory-lead.agent.md",
     ".github/agents/qa-engineer.agent.md",
+    ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
@@ -78,6 +89,7 @@ MANAGED = (
     ".github/agents/engineer.agent.md",
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
+    ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
@@ -96,7 +108,7 @@ NAME_DENYLIST = re.compile(
     r"(^|/)\.git(/|$)|(^|/)dist(/|$)|(^|/)distributions(/|$)|\.venv|__pycache__|\.py[co]$",
     re.IGNORECASE,
 )
-MODEL_IDENTIFIER = re.compile(rb"claude-|gpt-\d|gemini-|sonnet|haiku|opus", re.IGNORECASE)
+MODEL_IDENTIFIER = re.compile(rb"claude-[0-9]|gpt-\d|gemini-|sonnet|haiku|opus", re.IGNORECASE)
 
 # Only these variables reach a child; PYTHONPATH, FACTORY_*, GIT_* and the rest are dropped.
 ALLOWED_VARIABLES = frozenset(
@@ -456,12 +468,13 @@ class BuildArtifactTests(unittest.TestCase):
         self.assertIn(b"Permission is hereby granted, free of charge", wheel_skill)
         self.assertIn(b'THE SOFTWARE IS PROVIDED "AS IS"', wheel_skill)
 
-    def test_factory_retro_skill_is_identical_in_wheel_sdist_and_checkout(self):
+    def test_factory_retro_skill_is_identical_in_wheel_sdist_and_packaged_checkout(self):
         relative = ".github/skills/factory-retro/SKILL.md"
         wheel_skill = wheel_bytes()[f"specfactory/assets/{relative}"]
         sdist_skill = sdist_bytes()[f"{SDIST_PREFIX}src/specfactory/assets/{relative}"]
         self.assertEqual(wheel_skill, sdist_skill)
-        self.assertEqual(lf(wheel_skill), lf((REPOSITORY_ROOT / relative).read_bytes()))
+        packaged_asset = PROJECT_ROOT / "src" / "specfactory" / "assets" / relative
+        self.assertEqual(lf(wheel_skill), lf(packaged_asset.read_bytes()))
 
     def test_wheel_record_hashes_match_members(self):
         members = wheel_bytes()
@@ -484,8 +497,13 @@ class BuildArtifactTests(unittest.TestCase):
             if name == "BUNDLE_VERSION":
                 self.assertEqual(lf(members[f"specfactory/assets/{name}"]), f"specfactory-{VERSION}\n".encode())
                 continue
+            source = (
+                ASSETS / name
+                if name.startswith((".github/", ".claude/"))
+                else REPOSITORY_ROOT / name
+            )
             with self.subTest(asset=name):
-                self.assertEqual(lf(members[f"specfactory/assets/{name}"]), lf((REPOSITORY_ROOT / name).read_bytes()))
+                self.assertEqual(lf(members[f"specfactory/assets/{name}"]), lf(source.read_bytes()))
 
     def test_sdist_builds_the_same_wheel_without_git_or_the_checkout(self):
         extracted = ARTIFACTS.work / "sdist-build"
@@ -738,7 +756,7 @@ class WorldTestCase(unittest.TestCase):
 
 
 class B1CleanWheelInstallTests(WorldTestCase):
-    def test_refresh_wheel_preserves_quoted_model_and_reports_retained_history(self):
+    def test_refresh_wheel_reports_unknown_manifest_path_as_invalid_manifest(self):
         world = World()
         installed = world.guided(["init", "--non-interactive", "--yes"], [])
         self.assertEqual(installed["code"], 0, installed["stdout"])
@@ -769,8 +787,11 @@ class B1CleanWheelInstallTests(WorldTestCase):
                       cwd=world.project, environment=world.environment())
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         status, finding = last_json_line(checked.stdout)
-        self.assertEqual(status, readiness.NOT_VERIFIED)
-        self.assertIn("retained", finding.lower())
+        self.assertEqual(status, readiness.FAIL)
+        self.assertIn("not a valid install manifest", finding.lower())
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+        del document["files"][historical]
+        manifest_path.write_text(json.dumps(document) + "\n", encoding="utf-8")
         path.write_bytes(b"customized\n")
         checked = run([ARTIFACTS.python, "-I", "-B", "-c", probe],
                       cwd=world.project, environment=world.environment())
@@ -800,6 +821,26 @@ class B1CleanWheelInstallTests(WorldTestCase):
         self.assertEqual(len(outcome["prompts"]), 1)
         self.assertEqual(path.read_bytes(), wheel_bytes()[f"specfactory/assets/{relative}"])
         self.assertIn("Backup:", outcome["stdout"])
+
+    def test_published_wheel_installs_both_complete_provider_asset_sets(self):
+        world = World()
+        result = world.cli("--provider", "both", "--non-interactive", "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        expected = set(readiness.COMMON_MANAGED_FILES)
+        expected.update(readiness.PROVIDER_FILES["copilot"])
+        expected.update(readiness.PROVIDER_FILES["claude"])
+        manifest = json.loads((world.project / MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual(set(manifest["files"]), expected)
+        wheel = wheel_bytes()
+        for relative in expected:
+            with self.subTest(asset=relative):
+                self.assertEqual(
+                    (world.project / relative).read_bytes(),
+                    wheel[f"specfactory/assets/{relative}"],
+                )
+        self.assertFalse((world.project / PREFERENCES).exists())
+        self.assertEqual(world.setup_calls(), [])
 
     def test_b1_console_script_installs_into_a_disposable_project_from_the_wheel(self):
         world = World()

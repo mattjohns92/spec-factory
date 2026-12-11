@@ -70,9 +70,10 @@ class _Inspection:
 
 class _Onboarding:
     def __init__(self, target, *, stdout, input_fn, interactive, environment, which,
-                 query, setup, script, workspace=False):
+                 query, setup, script, workspace=False, provider="copilot"):
         self.target = target
         self.workspace = workspace
+        self.provider = provider
         self.workspace_repositories = []
         self.stdout = stdout
         self.input_fn = input_fn
@@ -102,7 +103,8 @@ class _Onboarding:
         )
         if found.specify is not None and found.specify_result.status != "FAIL":
             found.speckit_result = self.readiness.check_speckit(
-                root, self.query, found.specify, require_pointer=False
+                root, self.query, found.specify, require_pointer=False,
+                provider_mode=self.provider,
             )
         return found
 
@@ -141,13 +143,13 @@ class _Onboarding:
             self.emit(f"  Specify CLI: [{found.specify_result.status}] {found.specify_result.finding}")
         if found.speckit_result is not None:
             self.emit(
-                f"  Spec Kit + Copilot integration: [{found.speckit_result.status}] "
+                f"  Active Spec Kit integration: [{found.speckit_result.status}] "
                 f"{found.speckit_result.finding}"
             )
         elif found.cli_missing:
-            self.emit("  Spec Kit + Copilot integration: not checked (Specify CLI unavailable)")
+            self.emit("  Active Spec Kit integration: not checked (Specify CLI unavailable)")
         else:
-            self.emit("  Spec Kit + Copilot integration: not checked (Specify CLI unusable)")
+            self.emit("  Active Spec Kit integration: not checked (Specify CLI unusable)")
         if self.workspace:
             self.emit("  Child repositories:")
             for repository in self.workspace_repositories:
@@ -181,7 +183,8 @@ class _Onboarding:
                     "child repositories."
                 )
             return (
-                "Spec Kit is absent, incomplete or lacks a valid Copilot integration "
+                f"Spec Kit is absent, incomplete or lacks an integration compatible with "
+                f"--provider {self.provider} "
                 f"({found.speckit_result.finding}). Automatic initialization is unavailable "
                 "without --force in a Git project; review Specify's existing-project guidance, "
                 "initialize or repair it manually, then re-run."
@@ -211,7 +214,12 @@ class _Onboarding:
         self.emit("Software Factory plan: the per-path plan is shown after the prerequisites pass.")
         self.emit("  It will create these files if absent and never overwrite an existing file:")
         readiness = self.readiness
-        paths = (*readiness.MANAGED_FILES, readiness.MANIFEST_PATH)
+        providers = ("copilot", "claude") if self.provider == "both" else (self.provider,)
+        paths = tuple(dict.fromkeys((
+            *(path for provider in providers for path in readiness.PROVIDER_FILES[provider]),
+            *readiness.COMMON_MANAGED_FILES,
+            readiness.MANIFEST_PATH,
+        )))
         if self.workspace:
             paths += (readiness.WORKSPACE_MANIFEST_PATH,)
         for path in paths:
@@ -246,9 +254,9 @@ class _Onboarding:
                 "workspace repository index, leave child repositories unchanged, then run readiness."
             )
         return (
-            "Install the Software Factory files with the bundled installer: creates the managed "
-            "files and a manifest that do not yet exist, appends one line to .git/info/exclude, "
-            "never overwrites, then runs readiness."
+            f"Install the Software Factory assets for provider mode {self.provider} with the bundled installer: creates "
+            "missing managed files additively, preserves prior provider records, appends one line "
+            "to .git/info/exclude, never overwrites existing assets, then runs readiness."
         )
 
     # execution ----------------------------------------------------------------------------------
@@ -256,6 +264,7 @@ class _Onboarding:
     def engine_arguments(self, dry_run):
         engine = bundle.asset_root() / "scripts" / "install_factory.py"
         arguments = [sys.executable, "-B", str(engine), "--target", self.target]
+        arguments.extend(("--provider", self.provider))
         if self.workspace:
             arguments.append("--workspace")
         if dry_run:
@@ -444,9 +453,15 @@ class _Onboarding:
         self.emit("Next steps in VS Code:")
         label = "workspace root" if self.workspace else "project folder"
         self.emit(f"  1. Open this {label} in VS Code (`code \"{self.target}\"`).")
-        self.emit("  2. Open Copilot Chat, open the agent picker and select 'Factory Lead'.")
-        self.emit("  3. Ask it to work on a feature; it stops for your approval of each specification and plan.")
-        self.emit("  Not verified: that Chat lists Factory Lead and its delegation work in your project; no Copilot session was run.")
+        if self.provider == "claude":
+            self.emit("  2. Open the project with Claude Code to inspect the installed Factory agent and skill assets.")
+            self.emit("  Not verified: Claude Code role discovery or runtime behavior; no Claude session was run.")
+        else:
+            self.emit("  2. Open Copilot Chat, open the agent picker and select 'Factory Lead'.")
+            self.emit("  3. Ask it to work on a feature; it stops for your approval of each specification and plan.")
+            self.emit("  Not verified: that Chat lists Factory Lead and its delegation work in your project; no Copilot session was run.")
+            if self.provider == "both":
+                self.emit("  Claude Code assets are also installed, but their runtime discovery and behavior are not verified.")
 
 
 def _build_parser():
@@ -464,6 +479,10 @@ def _build_parser():
     init.add_argument(
         "--workspace", action="store_true",
         help="install once at a Gitless workspace root containing multiple child Git repositories",
+    )
+    init.add_argument(
+        "--provider", choices=("copilot", "claude", "both"), default="copilot",
+        help="Factory-native assets to install (default: copilot); workspace mode is Copilot-only",
     )
     init.add_argument("--dry-run", action="store_true", help="read-only preview; no prompts, setup or writes")
     init.add_argument(
@@ -525,6 +544,16 @@ def main(
     if getattr(arguments, "yes", False) and arguments.dry_run:
         print("error: --yes cannot be combined with --dry-run.", file=sys.stderr)
         return EXIT_REFUSED
+    if (
+        arguments.command == "init" and arguments.workspace
+        and arguments.provider != "copilot"
+    ):
+        print(
+            "Refused: workspace installation supports only --provider copilot. "
+            "No project changes were made.",
+            file=stdout,
+        )
+        return EXIT_REFUSED
 
     def emit(text):
         print(text, file=stdout)
@@ -549,6 +578,7 @@ def main(
             environment=environment, which=which or readiness.make_path_lookup(environment, absolute_only=True),
             query=query_runner or _default_query, setup=setup_runner or _default_setup,
             script=script_runner or _default_script, workspace=arguments.workspace,
+            provider=getattr(arguments, "provider", "copilot"),
         )
         return _refresh(arguments, target, onboarding)
 
@@ -575,6 +605,7 @@ def main(
         environment=environment, which=which, query=query,
         setup=setup_runner or _default_setup, script=script_runner or _default_script,
         workspace=arguments.workspace,
+        provider=arguments.provider,
     )
 
     root_problem = _root_problem(onboarding, target, workspace=arguments.workspace)

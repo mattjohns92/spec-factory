@@ -186,6 +186,16 @@ class FactoryRetroSkillTests(unittest.TestCase):
     def test_source_and_bundled_skill_are_byte_for_byte_identical(self):
         self.assertEqual(SKILL.read_bytes(), BUNDLED_SKILL.read_bytes())
 
+    def test_packaged_provider_skill_outputs_match_the_canonical_shared_sources(self):
+        for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+            canonical = ROOT / "factory-source/shared/skills" / name / "SKILL.md"
+            for output in (
+                ROOT / "src/specfactory/assets/.github/skills" / name / "SKILL.md",
+                ROOT / "src/specfactory/assets/.claude/skills" / name / "SKILL.md",
+            ):
+                with self.subTest(skill=name, output=output):
+                    self.assertEqual(output.read_bytes(), canonical.read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

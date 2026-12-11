@@ -67,14 +67,25 @@ class RefreshInspectionTests(unittest.TestCase):
 
     def test_current_inventory_comes_from_bundled_installer(self):
         installer = bundle.load_script("install_factory")
-        assets = installer._read_source_files()
+        assets = installer._read_source_files("both")
+        claude_name = self.readiness.PROVIDER_FILES["claude"][0]
         self.put(self.name, assets[self.name])
-        self.record({self.name: self.readiness.fingerprint(assets[self.name])})
+        self.put(claude_name, assets[claude_name])
+        self.record({
+            self.name: self.readiness.fingerprint(assets[self.name]),
+            claude_name: self.readiness.fingerprint(assets[claude_name]),
+        })
         preview = refresh.inspect_current(self.root)
-        self.assertEqual({entry.path for entry in preview.entries}, set(assets))
+        self.assertEqual({entry.path for entry in preview.entries}, {self.name, claude_name})
         entry = next(entry for entry in preview.entries if entry.path == self.name)
         self.assertTrue(entry.owned)
         self.assertEqual(entry.classification, "unchanged")
+
+        (self.root / claude_name).unlink()
+        self.record({self.name: self.readiness.fingerprint(assets[self.name])})
+        preview = refresh.inspect_current(self.root)
+        self.assertEqual({entry.path for entry in preview.entries}, {self.name})
+        self.assertFalse((self.root / claude_name).exists())
 
     def test_new_and_obstructed_paths(self):
         self.assertEqual(self.inspect().entries[0].classification, "new")

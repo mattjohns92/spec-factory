@@ -51,9 +51,9 @@ def _safe_path(path):
 
 
 def inspect_current(root, children=()):
-    """Inspect against the currently installed package's managed inventory."""
+    """Inspect validated installed assets against the package's complete inventory."""
     installer = bundle.load_script("install_factory")
-    return inspect(root, installer._read_source_files(), children)
+    return inspect(root, installer._read_source_files("both"), children, installed_only=True)
 
 
 def _model_proposal(path, current, proposed):
@@ -138,7 +138,7 @@ def _inside_child(root, path, children):
     return False
 
 
-def inspect(root, assets, children=()):
+def inspect(root, assets, children=(), *, installed_only=False):
     """Classify package destinations without creating directories or changing metadata."""
     installer = bundle.load_script("install_factory")
     readiness = bundle.load_script("check_factory_readiness")
@@ -190,6 +190,8 @@ def inspect(root, assets, children=()):
         state, reason, current = observe(path)
         recorded = records.get(path)
         owned = recorded is not None
+        if installed_only and not problem and not owned and state == "create":
+            continue
         diff = ""
         if state == "conflict":
             classification = "blocked"
@@ -301,8 +303,8 @@ def apply(root, preview, selected, children=(), *, emit=print):
     """Apply reviewed actions with verified backups and conservative metadata."""
     installer = bundle.load_script("install_factory")
     readiness = bundle.load_script("check_factory_readiness")
-    assets = installer._read_source_files()
-    current = inspect(root, assets, children)
+    assets = installer._read_source_files("both")
+    current = inspect(root, assets, children, installed_only=True)
     if current != preview:
         old = {entry.path: entry for entry in preview.entries}
         now = {entry.path: entry for entry in current.entries}
