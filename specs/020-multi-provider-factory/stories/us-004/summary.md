@@ -1,6 +1,6 @@
 # US-004 Checkpoint Summary
 
-**Status: RELEASE AUTHORIZED; candidate verification complete.** The owner explicitly directed release after readiness was confirmed. Final local tests, package verification, representative live checks in both provider CLIs, and the Code Review pass are recorded below.
+**Status: RELEASED.** The owner explicitly authorized release after readiness was confirmed. Feature 020 was published as v0.2.8 on 2026-12-11 UTC; the final local tests, package verification, representative live checks in both provider CLIs, and Code Review pass are recorded below.
 
 ## Approved behavior
 
@@ -40,7 +40,7 @@ Approximate size: Engineer reported about 90 lines added and 15 adjusted across 
 - `specs/020-multi-provider-factory/stories/us-004/summary.md`
 - `specs/020-multi-provider-factory/tasks.md`
 
-`tests/unit/test_public_package.py` was inspected and tested but not changed during US-004. The repository was already dirty before this story; unrelated modifications and untracked work were preserved. No files were staged or committed.
+`tests/unit/test_public_package.py` was inspected and tested but not changed during US-004. The repository was already dirty before this story; prior changes were preserved. The release commit `3f3d3d57c58b87e3a708b9e651e6e74ac9ee18e8` includes the approved Feature 020 implementation, artifacts, tests, and release documentation.
 
 The four root provider files were untracked before this correction and remain local files. T044 generated no new asset files. The added/adjusted lines for the T044 correction and local parity updates were not separately counted.
 
@@ -65,7 +65,7 @@ The four root provider files were untracked before this correction and remain lo
 | `git diff --check` | No whitespace errors in tracked changes. | Independent QA: exit 0, no output. Untracked files are not checked by this command. |
 | Live Copilot/Claude workflow checks | Verify representative role invocation, delegation, approval handling, and remediation in actual runtimes. | Both providers invoked Factory Lead and delegated specialists; both Leads refused simulated premature advancement. Each provider also completed bounded Engineer remediation in a disposable target; the test passed afterward. Full detail and limitations are in `qa.md`. |
 
-An alternate `python -m build --no-isolation --outdir <temporary-directory> .` attempt could not run because the local Hatchling backend was unavailable. No dependency was installed; the repository's existing offline `uv build` workflow succeeded. No Spec Kit integration switch, `--force`, commit, or publication was performed. The two new disposable Engineer targets under `test-app/` were removed after use; existing targets were left unchanged.
+An alternate `python -m build --no-isolation --outdir <temporary-directory> .` attempt could not run because the local Hatchling backend was unavailable. No dependency was installed; the repository's existing offline `uv build` workflow succeeded. No Spec Kit integration switch or `--force` was performed. The two new disposable Engineer targets under `test-app/` were removed after use; existing targets were left unchanged. The later release commit, tag, and publication are recorded below.
 
 ## QA and review
 
@@ -77,6 +77,6 @@ An alternate `python -m build --no-isolation --outdir <temporary-directory> .` a
 
 - Provider runtime checks are representative, not exhaustive. No live Spec Kit integration switch was performed, and none is claimed.
 - The already-dirty worktree prevented confident attribution of pre-existing changes to US-004; this does not change the PASS verdict on the supplied tracked diff.
-- This is the pre-publication checkpoint record; final public availability is determined by the GitHub release.
+- GitHub release: [Spec Factory v0.2.8](https://github.com/mattjohns92/spec-factory/releases/tag/v0.2.8), tag commit `3f3d3d57c58b87e3a708b9e651e6e74ac9ee18e8`. Both downloaded release assets matched the recorded candidate hashes.
 
-T035-T044 are recorded complete. Feature 020 is approved for release; this checkpoint records candidate verification and the owner's release authorization.
+T035-T044 are recorded complete. Feature 020 is released as v0.2.8. No Spec Kit integration switch was performed as part of this release.

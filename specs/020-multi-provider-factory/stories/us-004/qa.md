@@ -137,7 +137,7 @@ No repair is authorized or assigned by this report. Factory Lead determines disp
 - **Provider workflow coverage is representative, not exhaustive.** Both CLIs exercised Factory Lead invocation, native specialist delegation, simulated approval-boundary refusal, and isolated Engineer remediation. No live Spec Kit integration switch was performed; none is claimed.
 - **Reported usage:** Copilot sessions reported 65.77 AI credits (no USD equivalent available). Claude sessions reported approximately USD 2.483364 total. These are provider-reported usage figures, not an invoice.
 - The final Code Review verdict is **PASS for the supplied tracked diff**, with no actionable findings. Because the worktree was already dirty before US-004 and no clean pre-story baseline was available, origin attribution for those prior changes remains unknown.
-- The owner explicitly authorized publication of the verified v0.2.8 candidate after the readiness report. This QA section records candidate verification; it does not claim that a commit, tag, or public release has been created.
+- The owner explicitly authorized publication of the verified v0.2.8 candidate after the readiness report. Candidate verification is recorded above; the publication result is recorded below.
 
 ## v0.2.8 release-candidate verification
 
@@ -152,3 +152,4 @@ These checks were performed after incrementing the project version from the alre
 | Candidate hashes | SHA-256 of the two exact local release artifacts. | Wheel `17be08cfdf68504f8de910f9619c14552ad42e8f5795e38a82cbc9de8d72c25d`; sdist `2ba742e024b932a6d5b3409ff9bc50699ee5d244c98e1ca01934bfca4c1bf5f6`. |
 | Build environment | `python --version`; `uv --version`; `python -c "import platform; print(platform.platform()); print(platform.machine())"` | **PASS** - Python 3.11.0; uv 0.12.13; Windows 10 (`10.0.26300`), AMD64. |
 | Release-specific code review | Read-only review of the version bump, package marker, current download URLs, and retained v0.2.7 notes. | **PASS**, no findings. The full Feature 020 tracked diff was reviewed separately and also passed. |
+| Published release verification | `gh release view v0.2.8 --json tagName,name,isDraft,isPrerelease,publishedAt,url,assets`; downloaded both assets with `gh release download v0.2.8 --dir <temporary-directory>` and compared SHA-256 hashes. | **PASS** - public non-draft, non-prerelease release published 2026-12-11 UTC at `https://github.com/mattjohns92/spec-factory/releases/tag/v0.2.8`; wheel and sdist download hashes matched the candidate exactly. The tag points to commit `3f3d3d57c58b87e3a708b9e651e6e74ac9ee18e8`. The downloaded verification copy was removed. |

@@ -52,6 +52,8 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
 - Release-specific version and download-reference review — **PASS**. The full Feature 020 tracked diff review also found no actionable findings.
 - Provider CLIs exercised Factory Lead delegation, approval-boundary refusal, and isolated Engineer remediation. No live Spec Kit integration switch was performed.
+- Published 2026-12-11 UTC as [Spec Factory v0.2.8](https://github.com/mattjohns92/spec-factory/releases/tag/v0.2.8); tag points to commit `3f3d3d57c58b87e3a708b9e651e6e74ac9ee18e8`.
+- Downloaded both release assets after publication and confirmed their SHA-256 hashes match the verified candidate artifacts above.
 
 ## v0.2.6 Release Notes
 
