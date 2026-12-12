@@ -54,6 +54,8 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - SHA-256 sdist: `63a4e1d5b8b3bf85f03630e9a55b109afe33a77d52554156aa786694b0f00d63`.
 - Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
 - Feature 021 QA and Code Review — **PASS**; four non-blocking review findings were corrected and passed focused re-review. No live provider pilot was run.
+- Published 2026-12-12 UTC as [Spec Factory v0.2.9](https://github.com/mattjohns92/spec-factory/releases/tag/v0.2.9); tag points to commit `b7c4fd900c2fcc2b1bf72878196d32946991603c`.
+- Downloaded both release assets after publication and confirmed their SHA-256 hashes match the verified candidate artifacts above.
 
 ## v0.2.8 Release Notes
 
