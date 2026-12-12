@@ -34,6 +34,27 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.3.0 Release Notes
+
+- Ratifies constitution 3.1.0 (Feature 022, Continuous Story Refinement). Before the owner accepts the active story, during implementation, quickstart verification or the acceptance checkpoint, Factory Lead classifies each owner-requested adjustment by its actual and cumulative impact, without asking the owner to classify it.
+- A minor, localized refinement (for example, "Add a Settings link to the dashboard") is implemented directly through the normal Engineer workflow, verified with targeted checks and focused QA and review, and returned for acceptance. A meaningful change to the same story amends that story's existing Spec Kit artifacts instead of creating a separate feature. Substantial independent functionality uses the normal new-feature process, and an adjustment requested after acceptance is new work.
+- Lead still pauses when a refinement is materially ambiguous, conflicts with other approved requirements, changes the approved plan's approach, raises the story's risk tier, draws in another story's scope, or needs a new consequential risk, cost, permission or action. Acceptance given together with a requested change is treated as a refinement before acceptance. Explicit story acceptance, approval gates and security boundaries are unchanged.
+- Engineer and `factory-handoff` gain matching refinement-assignment guidance for both Copilot and Claude Code.
+- These are agent instructions, not runtime enforcement. Refinement classification has not been verified in a live Copilot or Claude runtime; this release is intended for real-world pilot use.
+
+### Candidate Verification
+
+- `python -B -m unittest discover -s tests -t .` — 750 tests, `FAILED (failures=1, skipped=7)`, exit 1. The single failure, `test_building_does_not_modify_the_source_distribution_directory`, differed only in a `.git/objects/info/commit-graphs` file rewritten by Git maintenance after the preceding commit; it is not a product defect. Rerun in isolation, `python -B -m unittest tests.integration.test_public_distribution` — **PASS**, 60 tests, `OK`, exit 0. Feature 022 QA earlier observed a clean full run (750 tests, `OK (skipped=7)`).
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir C:\Users\matt\AppData\Local\Temp\specfactory-v0.3.0-candidate-20261213 .` — **PASS**.
+- Candidate wheel and sdist have 34 and 35 members, contain no tests, specs or release notes, and all 24 bundled assets are byte-identical to their source files, with the bundle marker `specfactory-0.3.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents.
+- SHA-256 wheel: `325c3abc04dfdc08a92ac173154ff2e1417980ac1fc0fd5bd83fcb9f7a13ef58`.
+- SHA-256 sdist: `c838482f3868d9d736a79c54b43075a0b2b43d0ee2c02ad5e593361d47c13cb8`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 022 QA — **PASS**; Code Review — **PASS WITH NOTES**, with no blocking findings. Non-blocking findings were corrected and passed focused re-review. Constitution 3.1.0 and the story were explicitly accepted by the owner. No live provider pilot was run.
+
 ## v0.2.9 Release Notes
 
 - Ratifies constitution 3.0.0 (Feature 021). Once the specification and plan are approved, Factory Lead owns delivery of the active story and continues authorized work until the story is ready for owner acceptance or a defined stopping point applies; it does not ask the owner to confirm work that is already authorized.
