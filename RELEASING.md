@@ -34,6 +34,27 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.2.9 Release Notes
+
+- Ratifies constitution 3.0.0 (Feature 021). Once the specification and plan are approved, Factory Lead owns delivery of the active story and continues authorized work until the story is ready for owner acceptance or a defined stopping point applies; it does not ask the owner to confirm work that is already authorized.
+- Adds a structured owner decision request, risk-proportionate verification, reporting of unobtainable evidence as unverified rather than repeatedly pursuing it, and a "ready with limitations" checkpoint state. Failing checks and unresolved blocking findings are never limitations.
+- Runs formal QA and Code Review once per coherent story, with focused re-review after corrections; the reviewer receives the actual diff. Evidence records are updated in place.
+- Allows controlled pilot use of low-risk Factory self-improvements. Story-level owner acceptance, spec and plan approval, high-risk action approval, and security boundaries are unchanged.
+- These are agent instructions, not runtime enforcement. Lead continuation and stopping behavior has not been verified in a live Copilot or Claude runtime; this release is intended for real-world pilot use.
+
+### Candidate Verification
+
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 749 tests, `OK (skipped=7)`, exit 0. The expected missing-root diagnostic appeared; individual skip reasons were not printed.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir C:\Users\matt\AppData\Local\Temp\specfactory-v0.2.9-candidate-20261213 .` — **PASS**.
+- Candidate wheel and sdist matched the explicit archive allowlists (34 wheel members; 35 sdist members), with all 24 bundled assets byte-identical to their source files and the bundle marker `specfactory-0.2.9`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents.
+- SHA-256 wheel: `6bf442f2399b89b981b3c30e5ba2494e0cb7b171a3b5206a52813f1a3fc5880b`.
+- SHA-256 sdist: `63a4e1d5b8b3bf85f03630e9a55b109afe33a77d52554156aa786694b0f00d63`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 021 QA and Code Review — **PASS**; four non-blocking review findings were corrected and passed focused re-review. No live provider pilot was run.
+
 ## v0.2.8 Release Notes
 
 - Adds GitHub Copilot and Claude Code support using shared Factory definitions and provider-native assets.

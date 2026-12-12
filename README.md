@@ -14,11 +14,11 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Once v0.2.8 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.2.9 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.9/specfactory-0.2.9-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.9/specfactory-0.2.9-py3-none-any.whl" specfactory init
 ```
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed asset files only when absent, never overwrites existing assets, maintains the version-1 install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
@@ -84,11 +84,11 @@ The dry run previews without setup commands, prompts, or project writes. These c
 
 ### Multi-Repository VS Code Workspaces
 
-Once v0.2.8 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+Once v0.2.9 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.9/specfactory-0.2.9-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.9/specfactory-0.2.9-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
 For the previously published v0.1.8 wheel, use:
@@ -108,10 +108,10 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Refreshing an Existing Installation
 
-Once v0.2.8 is published, run its wheel at the root of an existing Gitless workspace:
+Once v0.2.9 is published, run its wheel at the root of an existing Gitless workspace:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.8/specfactory-0.2.8-py3-none-any.whl" specfactory refresh --workspace
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.2.9/specfactory-0.2.9-py3-none-any.whl" specfactory refresh --workspace
 ```
 
 For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`

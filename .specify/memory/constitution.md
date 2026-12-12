@@ -1,6 +1,6 @@
 <!--
 Sync Impact Report
-Version change: 2.4.0 (draft) -> 3.0.0 (draft)
+Version change: 2.4.0 (draft) -> 3.0.0 (ratified)
 Modified principles: II (II.3, II.4), III (III.4), IV (IV.2, IV.5), VI (VI.5), VII (VII.2, VII.4),
   VIII (VIII.1)
 Added principles: none
@@ -9,7 +9,8 @@ Modified sections: Development Workflow (continue the active story to readiness 
   specification and plan approval), Governance (review compliance at plan approval)
 Added sections: none
 Removed sections: none
-Follow-up TODO: obtain explicit product-owner ratification and record its date
+Ratification: explicitly ratified by the product owner on 2026-12-13
+Follow-up TODO: none
 -->
 
 # Software Factory Constitution
@@ -208,8 +209,8 @@ replace unit, integration, or automated feature-specific tests.
 This constitution is authoritative for factory development and for factory behavior when
 installed in other repositories, subject to stronger local security constraints. Amendments
 MUST have a documented proposal, explicit product-owner approval, a version increment, and a
-review of affected skills, workflows, and tests. This document remains a draft until the
-product owner explicitly ratifies it; writing or updating the file does not imply approval.
+review of affected skills, workflows, and tests. Ratification and every amendment require
+explicit product-owner approval; writing or updating the file does not imply approval.
 
 Normative terms are defined as follows: MUST and MUST NOT are mandatory; SHOULD requires a
 documented reason for an exception; MAY is optional. The release scheme is semantic: MAJOR
@@ -218,5 +219,5 @@ capability constraint, and PATCH for clarification without changed intent. Compl
 be reviewed for amendments and at plan approval. Exceptions to this constitution MUST be
 explicit, justified, and limited in scope.
 
-**Version**: 3.0.0 | **Ratified**: TODO(RATIFICATION_DATE): awaiting explicit product-owner ratification | **Last Amended**: 2026-12-12
-**Status**: Draft for product-owner ratification
+**Version**: 3.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-12
+**Status**: Ratified by the product owner
