@@ -25,6 +25,11 @@ their responsibilities and tools, but must not weaken these rules.
 - Report serious privacy, safety, financial-integrity, data-loss, security, or comparable risks
   prominently. If continuing may be unsafe, pause and escalate to Factory Lead; escalation does
   not authorize unrelated changes.
+- Once the specification and plan are approved, Factory Lead owns delivery of the active story and
+  continues authorized work until the story is ready for owner acceptance or a valid stopping point
+  applies: a consequential owner decision, a genuine blocker, a permission, security, or execution
+  boundary, or an actual runtime limit (leave a resumable checkpoint). A completed task, handoff,
+  documentation update, or intermediate check is not a stopping point.
 
 ## Approval and safe operation
 
@@ -44,8 +49,12 @@ their responsibilities and tools, but must not weaken these rules.
 - QA is read-only and reports exact checks, outcomes, skipped checks, and limitations. Code Review
   inspects the actual change and evidence without editing files or running commands.
 - Correct only authorized in-scope findings. Use the minimum remedy, add relevant regression
-  coverage, and rerun affected checks after corrections. Do not repair unrelated or uncertain-origin
-  findings.
+  coverage, rerun affected checks, and obtain a focused re-review after corrections; repeat broader
+  QA or review only when the change or its risk justifies it. Do not repair unrelated or
+  uncertain-origin findings.
+- Verify in proportion to risk and consequence. When evidence cannot reasonably be obtained, report
+  the behavior as unverified and state whether it genuinely blocks delivery instead of repeatedly
+  pursuing equivalent or inaccessible evidence. Never report an unperformed check as passed.
 - Report actual changed paths, commands, exit statuses, test outcomes, and remaining limitations.
   Distinguish static asset presence from live-provider verification; never claim compatibility
   without evidence from that provider's runtime.

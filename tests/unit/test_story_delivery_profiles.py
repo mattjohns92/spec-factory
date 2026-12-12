@@ -319,7 +319,8 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             "relative size",
             "material risks",
             "preceding-story checkpoint",
-            "if prerequisites or context are missing, pause and clarify",
+            "resolve missing context from repository evidence; pause and ask only when the "
+            "missing item is an owner decision or a genuine blocker",
         )
 
     def test_factory_lead_reassesses_material_deviation_before_proceeding(self):
@@ -443,10 +444,11 @@ class StoryDeliveryProfileTests(unittest.TestCase):
     def test_incomplete_or_blocked_checkpoint_is_not_accepted_and_cannot_auto_advance(self):
         paragraph = self.lead_paragraph("report `ready for owner decision` only when")
         self.assertIn(
-            "if required evidence, qa, or review is incomplete, blocked, failed, or partial, "
-            "or blocking findings remain unresolved, report actual status: `not ready` for "
-            "failures or unresolved blockers, or `blocked` or `incomplete` when evidence or "
-            "prerequisites prevent full verification.",
+            "if a required check fails or blocking findings remain unresolved, or required "
+            "evidence, qa, or review is otherwise incomplete, blocked, failed, or partial, "
+            "report actual status: `not ready` for failures or unresolved blockers, or "
+            "`blocked` or `incomplete` when evidence or prerequisites prevent meaningful "
+            "verification.",
             paragraph,
         )
         self.assertIn(
@@ -582,12 +584,13 @@ class StoryDeliveryProfileTests(unittest.TestCase):
                 self.assertIn(requirement, correction)
 
     def test_lead_repeats_affected_checks_and_reviews_the_final_change(self):
-        follow_up = self.lead_paragraph("after a correction that affects acceptance or a prior review")
+        follow_up = self.lead_paragraph("after correction edits")
         for requirement in (
-            "affects acceptance or a prior review",
             "qa engineer repeat affected checks",
-            "code reviewer review the relevant final change",
+            "code reviewer perform a focused re-review of the relevant final change",
             "before completion is reported",
+            "repeat broader qa or review only when the change or its risk justifies it",
+            "three cycles per failure category",
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, follow_up)
@@ -598,7 +601,7 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             "missing required checks",
             "independent review, handoff, permission, capability, or evidence",
             "explicitly report the limitation",
-            "not fully verified",
+            "do not report the work as fully verified",
             "unrelated failure",
             "they do not automatically block delivery",
             "prevents meaningful confirmation",
@@ -751,6 +754,60 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         )
         missing = [exclusion for exclusion in exclusions if not scope or exclusion not in scope[1]]
         self.assertFalse(missing, f"Code Reviewer missing Feature 012 exclusions: {', '.join(missing)}")
+
+    def test_lead_continues_authorized_story_work_and_can_report_readiness_with_limitations(self):
+        continuation = (
+            "own delivery of the active story",
+            "until the story is ready for owner acceptance or a valid stopping point applies",
+            "valid stopping points are: the active story is ready for owner acceptance; "
+            "a consequential decision requires owner approval; a genuine technical blocker "
+            "prevents meaningful progress; a permission, security, or execution boundary "
+            "prevents continuation; or an actual runtime execution limit, in which case leave "
+            "a clear resumable checkpoint.",
+            "completing a task, specialist handoff, documentation update, or intermediate check "
+            "is not a stopping point",
+            "do not ask the owner to confirm or continue work that is already authorized",
+            "state the decision needed, why it cannot safely be made autonomously, the options, "
+            "your recommendation with reasons, and what work is blocked",
+        )
+        never_a_limitation = (
+            "a failing required check, an unresolved blocking finding, or a missing required "
+            "check, qa verdict, or code review verdict is never a limitation; report it as "
+        )
+        readiness = {
+            Path(".github/agents/factory-lead.agent.md"): (
+                "`ready for owner decision \u2014 with limitations`",
+                never_a_limitation + "`not ready`, `blocked`, or `incomplete`.",
+            ),
+            Path(".claude/agents/factory-lead.md"): (
+                "present it as ready with limitations",
+                never_a_limitation + "not ready, blocked, or incomplete.",
+            ),
+        }
+        for path, (ready_with_limitations, not_a_limitation) in readiness.items():
+            for root in (ROOT, ROOT / PACKAGED_ASSETS):
+                with self.subTest(profile=str(root / path)):
+                    profile = " ".join((root / path).read_text(encoding="utf-8").lower().split())
+                    for phrase in (
+                        *continuation,
+                        ready_with_limitations,
+                        "list each unverified behavior",
+                        "low- or medium-risk work",
+                        not_a_limitation,
+                    ):
+                        self.assertIn(phrase, profile)
+
+        packaged_copilot_lead = " ".join(
+            (ROOT / PACKAGED_ASSETS / ".github/agents/factory-lead.agent.md")
+            .read_text(encoding="utf-8")
+            .split()
+        )
+        self.assertIn(
+            "For an actionable QA or Code Review finding, provide Engineer with the approved "
+            "requirements, relevant evidence, and a bounded correction objective; do not assign "
+            "unrelated findings.",
+            packaged_copilot_lead,
+        )
 
     def test_packaged_copilot_adapters_inherit_shared_instructions(self):
         duplicated_clauses = (

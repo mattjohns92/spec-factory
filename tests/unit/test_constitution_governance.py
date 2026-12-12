@@ -30,11 +30,11 @@ class ConstitutionGovernanceTests(unittest.TestCase):
         )
 
     def test_amendment_version_date_and_pending_ratification(self):
-        self.assertIn("Version change: 2.3.0 (draft) -> 2.4.0 (draft)", self.constitution)
+        self.assertIn("Version change: 2.4.0 (draft) -> 3.0.0 (draft)", self.constitution)
         self.assertRegex(
             self.constitution,
-            r"(?m)^\*\*Version\*\*: 2\.4\.0 \| \*\*Ratified\*\*: "
+            r"(?m)^\*\*Version\*\*: 3\.0\.0 \| \*\*Ratified\*\*: "
             r"TODO\(RATIFICATION_DATE\): awaiting explicit product-owner ratification \| "
-            r"\*\*Last Amended\*\*: 2026-12-04$",
+            r"\*\*Last Amended\*\*: 2026-12-12$",
         )
         self.assertIn("**Status**: Draft for product-owner ratification", self.constitution)

@@ -19,6 +19,7 @@ ASSETS = REPOSITORY_ROOT / "src" / "specfactory" / "assets"
 LEAD = ".github/agents/factory-lead.agent.md"
 REVIEWER = ".github/agents/code-reviewer.agent.md"
 HANDOFF = ".github/skills/factory-handoff/SKILL.md"
+POLICY = ".github/instructions/software-factory.instructions.md"
 
 
 def normalized(relative, root=REPOSITORY_ROOT):
@@ -41,7 +42,10 @@ class InstructionWordingGuards(unittest.TestCase):
 
     def test_review_gate_in_lead_and_handoff(self):
         self.assert_phrases(LEAD, ("inspect the actual change and approved requirements",))
-        self.assert_phrases(HANDOFF, ("actual final change", "test evidence"))
+        self.assert_phrases(HANDOFF, (
+            "give code reviewer the actual diff, including relevant untracked files",
+            "current qa and test evidence",
+        ))
 
     def test_reviewer_must_name_inspected_artifacts_and_cannot_pass_without_them(self):
         self.assert_phrases(REVIEWER, (
@@ -61,8 +65,11 @@ class InstructionWordingGuards(unittest.TestCase):
         self.assert_phrases(REVIEWER, ("self-review",))
 
     def test_stale_review_protection(self):
-        self.assert_phrases(LEAD, ("if code changes after review, obtain a focused review of the final change",))
-        self.assert_phrases(HANDOFF, ("if later changes affect reviewed code, obtain a focused re-review",))
+        self.assert_phrases(LEAD, (
+            "code reviewer perform a focused re-review of the relevant final change before "
+            "completion is reported",
+        ))
+        self.assert_phrases(POLICY, ("rerun affected checks, and obtain a focused re-review after corrections",))
 
     def test_decomposition_without_numeric_limits(self):
         self.assert_phrases(LEAD, ("delegate bounded work", "relevant artifacts and paths"))

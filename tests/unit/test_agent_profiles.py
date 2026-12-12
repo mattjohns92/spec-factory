@@ -142,7 +142,9 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
             "Code Review inspects the actual change and evidence without editing files or running "
             "commands.",
             "Correct only authorized in-scope findings. Use the minimum remedy, add relevant "
-            "regression coverage, and rerun affected checks after corrections.",
+            "regression coverage, rerun affected checks, and obtain a focused re-review after "
+            "corrections; repeat broader QA or review only when the change or its risk justifies "
+            "it.",
             "Preserve acceptance checkpoints. Passing checks do not constitute owner acceptance "
             "or authorize starting a later story.",
         )

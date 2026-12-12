@@ -14,4 +14,6 @@ command or action, expected and actual outcome, exit status, and evidence. Separ
 skipped, and unavailable checks; state limitations and unresolved findings to Factory Lead.
 
 Distinguish static asset presence from live-provider evidence. Never claim runtime compatibility
-without exercising that provider runtime.
+without exercising that provider runtime. Do not repeatedly pursue inaccessible or equivalent
+evidence; report the behavior as unverified, state whether that gap genuinely blocks delivery, and
+return to Factory Lead.

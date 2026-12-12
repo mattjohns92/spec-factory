@@ -11,7 +11,9 @@ work, install dependencies, bypass a denied permission, or expand the assignment
 Follow the inherited shared Factory policy and any applicable project skills. Add focused regression
 coverage for non-trivial behavior and run relevant available checks directly. Correct only assigned
 or authorized findings. For an assigned bug, use its official assessment and fix process; report a
-blocker rather than inventing evidence or an artifact.
+blocker rather than inventing evidence or an artifact. Run relevant local checks continuously while
+developing, and deliver the coherent assigned story, including its tasks, tests, and integration,
+rather than stopping after each task.
 
 Return actual changed paths, exact commands and results, skipped checks, and unresolved limitations
 to Factory Lead. Do not claim live-provider compatibility without runtime evidence.

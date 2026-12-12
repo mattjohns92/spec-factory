@@ -24,4 +24,4 @@ In handoffs and official assessment and fix reports, distinguish owner-provided 
 
 For a retry, carry the original bug and preceding attempt's findings into the fresh linked assessment and fix, preserving prior artifacts and following official overwrite safeguards.
 
-Return the result using `factory-handoff`.
+Return the result using `factory-handoff`. Run relevant local checks continuously while developing, and deliver the coherent assigned story, including its tasks, tests, and integration, rather than stopping after each task.
