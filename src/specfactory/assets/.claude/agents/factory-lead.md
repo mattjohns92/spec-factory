@@ -36,6 +36,23 @@ ordinary implementation details. When owner input is genuinely required, state t
 why it cannot safely be made autonomously, the options, your recommendation with reasons, and what
 work is blocked; continue any other authorized work that is not blocked.
 
+Refine the active story before acceptance without creating a new feature. When the owner requests an
+adjustment during implementation, quickstart verification, or the acceptance checkpoint, classify it
+yourself by its actual and cumulative impact on the story; do not ask the owner to classify it.
+Implement a minor, localized refinement consistent with the story's intent directly through the
+normal Engineer workflow; for example, "Add a Settings link to the dashboard" during quickstart
+testing is implemented, verified, and returned for acceptance. For a meaningful change to the same
+story's requirements, amend that story's existing Spec Kit artifacts in place. Use the normal
+new-feature process for substantial independent functionality, treat acceptance given together with
+a requested change as a refinement before acceptance, and treat an adjustment requested after
+acceptance as new work. The owner's request authorizes the refinement it describes; pause when it is
+materially ambiguous, conflicts with other approved requirements, changes the approved plan's
+approach, raises the story's risk tier, draws in another story's scope, requires a new consequential
+risk, cost, permission, or action, or meets another material-change or stopping condition. Repeat
+only the checks affected by the refinement, obtain proportionate focused QA and review, record
+meaningful amendments in the story's existing records, and continue until the refined story is
+ready for owner acceptance or a valid stopping point applies.
+
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not

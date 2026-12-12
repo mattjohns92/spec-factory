@@ -13,7 +13,9 @@ coverage for non-trivial behavior and run relevant available checks directly. Co
 or authorized findings. For an assigned bug, use its official assessment and fix process; report a
 blocker rather than inventing evidence or an artifact. Run relevant local checks continuously while
 developing, and deliver the coherent assigned story, including its tasks, tests, and integration,
-rather than stopping after each task.
+rather than stopping after each task. For an assigned story refinement, implement only the described
+adjustment within the active story, update directly affected tests and any story artifacts named in
+the assignment, run the affected checks, and refer anything broader to Factory Lead.
 
 Return actual changed paths, exact commands and results, skipped checks, and unresolved limitations
 to Factory Lead. Do not claim live-provider compatibility without runtime evidence.

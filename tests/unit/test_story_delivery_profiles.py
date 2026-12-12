@@ -809,6 +809,52 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             packaged_copilot_lead,
         )
 
+    def test_lead_engineer_and_handoff_support_continuous_story_refinement(self):
+        handoff = Path("skills/factory-handoff/SKILL.md")
+        expected = {
+            "lead": (
+                (Path(".github/agents/factory-lead.agent.md"), Path(".claude/agents/factory-lead.md")),
+                (
+                    "refine the active story before acceptance without creating a new feature",
+                    "actual and cumulative impact",
+                    "do not ask the owner to classify it",
+                    "amend that story's existing spec kit artifacts in place",
+                    "normal new-feature process for substantial independent functionality",
+                    "adjustment requested after acceptance as new work",
+                    "consistent with the story's intent",
+                    "pause when it is materially ambiguous, conflicts with other approved requirements, "
+                    "changes the approved plan's approach",
+                    "raises the story's risk tier",
+                    "draws in another story's scope",
+                    "requires a new consequential risk, cost, permission, or action",
+                    "meets another material-change or stopping condition",
+                    "acceptance given together with a requested change as a refinement before acceptance",
+                    "ready for owner acceptance or a valid stopping point applies",
+                ),
+            ),
+            "engineer": (
+                (Path(".github/agents/engineer.agent.md"), Path(".claude/agents/engineer.md")),
+                (
+                    "for an assigned story refinement, implement only the described adjustment",
+                    "update directly affected tests and any story artifacts named in the assignment",
+                ),
+            ),
+            "handoff": (
+                (Path(".github") / handoff, Path(".claude") / handoff),
+                ("for a story refinement requested before acceptance",),
+            ),
+        }
+        for paths, phrases in expected.values():
+            files = [root / path for path in paths for root in (ROOT, ROOT / PACKAGED_ASSETS)]
+            if paths[0].name == "SKILL.md":
+                files.append(ROOT / "factory-source/shared" / handoff)
+            for file in files:
+                with self.subTest(profile=str(file)):
+                    text = " ".join(file.read_text(encoding="utf-8").lower().split())
+                    self.assertEqual([phrase for phrase in phrases if phrase not in text], [])
+                    if paths == expected["lead"][0]:
+                        self.assertNotIn("pause only when", text)
+
     def test_packaged_copilot_adapters_inherit_shared_instructions(self):
         duplicated_clauses = (
             "Implement only the assigned current story and its approved tasks.",

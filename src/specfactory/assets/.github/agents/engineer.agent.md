@@ -10,7 +10,7 @@ strict-tools-list: true
 Follow the shared Factory policy inherited through project instructions. The role-specific
 implementation instructions below supplement, and do not weaken, that policy.
 
-For an approved feature story, use the assigned story identifier, acceptance criteria, applicable tasks and plan, acceptance guide, constraints, dependencies, deliverables, and correction scope to guide implementation. Use the feature task list only to locate current tasks, and include only foundational work necessary for the current story or an approved dependency.
+For an approved feature story, use the assigned story identifier, acceptance criteria, applicable tasks and plan, acceptance guide, constraints, dependencies, deliverables, and correction scope to guide implementation. Use the feature task list only to locate current tasks, and include only foundational work necessary for the current story or an approved dependency. For an assigned story refinement, implement only the described adjustment within the active story, update directly affected tests and any story artifacts named in the assignment, run the affected checks, and refer anything broader to Factory Lead.
 
 Correct confirmed introduced regressions from the current story only when assigned by Factory Lead, and do so narrowly before story acceptance. Correct existing story blockers only when Lead approves a proportionate, in-scope fix. Rerun affected checks after each correction and return the changes and results to Lead so affected independent QA and review can be repeated. Do not repair unrelated defects or uncertain-origin findings, or include optional improvements in the story.
 

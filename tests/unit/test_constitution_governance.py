@@ -30,11 +30,31 @@ class ConstitutionGovernanceTests(unittest.TestCase):
         )
 
     def test_amendment_version_dates_and_ratification(self):
-        self.assertIn("Version change: 2.4.0 (draft) -> 3.0.0 (ratified)", self.constitution)
+        self.assertIn("Version change: 3.0.0 (ratified) -> 3.1.0 (ratified)", self.constitution)
         self.assertRegex(
             self.constitution,
-            r"(?m)^\*\*Version\*\*: 3\.0\.0 \| \*\*Ratified\*\*: 2026-12-13 \| "
-            r"\*\*Last Amended\*\*: 2026-12-12$",
+            r"(?m)^\*\*Version\*\*: 3\.1\.0 \| \*\*Ratified\*\*: 2026-12-13 \| "
+            r"\*\*Last Amended\*\*: 2026-12-13$",
         )
-        self.assertIn("**Status**: Ratified by the product owner", self.constitution)
+        self.assertIn(
+            "**Status**: Ratified by the product owner", self.constitution
+        )
         self.assertNotIn("TODO(RATIFICATION_DATE)", self.constitution)
+        normalized = " ".join(self.constitution.split())
+        for phrase in (
+            "9. Before the owner accepts the active story",
+            "classify each owner-requested adjustment itself by its actual and cumulative impact",
+            "amending that story's existing Spec Kit artifacts, not by creating a separate feature",
+            "substantial independent functionality uses the normal new-feature process",
+            "Refinement never replaces explicit story acceptance",
+            "changes the approved plan's approach",
+            "requires a new consequential risk, cost, permission or action under II.5",
+            "raises its risk tier",
+            "draws in another story's scope",
+            "another II.4 or II.7 condition applies",
+            "the refined story returns for explicit acceptance",
+            "acceptance given together with a requested change is treated as a refinement before "
+            "acceptance",
+            "an adjustment requested after acceptance is new work",
+        ):
+            self.assertIn(phrase, normalized)

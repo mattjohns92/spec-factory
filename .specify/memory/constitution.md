@@ -1,12 +1,10 @@
 <!--
 Sync Impact Report
-Version change: 2.4.0 (draft) -> 3.0.0 (ratified)
-Modified principles: II (II.3, II.4), III (III.4), IV (IV.2, IV.5), VI (VI.5), VII (VII.2, VII.4),
-  VIII (VIII.1)
+Version change: 3.0.0 (ratified) -> 3.1.0 (ratified)
+Modified principles: II (II.9 added)
 Added principles: none
-Added clauses: II.7, II.8, III.6, IV.7, VIII.5
-Modified sections: Development Workflow (continue the active story to readiness after
-  specification and plan approval), Governance (review compliance at plan approval)
+Added clauses: II.9
+Modified sections: none
 Added sections: none
 Removed sections: none
 Ratification: explicitly ratified by the product owner on 2026-12-13
@@ -65,6 +63,24 @@ Follow-up TODO: none
 8. When owner input is required, the factory MUST state the decision needed, why it cannot be
    made autonomously, the options, a recommendation with reasons, and what is blocked. It
    continues any other authorized work that is not blocked.
+9. Before the owner accepts the active story, including during implementation, quickstart
+   verification or the acceptance checkpoint, the factory MUST classify each owner-requested
+   adjustment itself by its actual and cumulative impact on that story, without asking the
+   owner to classify it: (a) a minor, localized refinement consistent with the story's intent
+   is implemented directly through the normal workflow; (b) a meaningful change to the same
+   story's requirements is made by amending that story's existing Spec Kit artifacts, not by
+   creating a separate feature; (c) substantial independent functionality uses the normal
+   new-feature process. The owner's request authorizes the refinement it describes and is not
+   by itself a material change under II.4; the factory still pauses when the adjustment is
+   materially ambiguous, conflicts with other approved requirements, changes the approved
+   plan's approach, raises its risk tier, draws in another story's scope, requires a new
+   consequential risk, cost, permission or action under II.5, or another II.4 or II.7 condition
+   applies. Each refinement receives proportionate targeted verification and review, meaningful
+   amendments are recorded in place in the story's existing records, and the factory continues
+   until the refined story is ready for acceptance or II.7 applies. Refinement never replaces
+   explicit story acceptance: acceptance given together with a requested change is treated as a
+   refinement before acceptance, and the refined story returns for explicit acceptance; an
+   adjustment requested after acceptance is new work.
 
 ### III. Roles, Delegation and Relevant Expertise
 
@@ -219,5 +235,5 @@ capability constraint, and PATCH for clarification without changed intent. Compl
 be reviewed for amendments and at plan approval. Exceptions to this constitution MUST be
 explicit, justified, and limited in scope.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-12
+**Version**: 3.1.0 | **Ratified**: 2026-12-13 | **Last Amended**: 2026-12-13
 **Status**: Ratified by the product owner
