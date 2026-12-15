@@ -51,7 +51,7 @@ Spec Kit integrations.
 ### Choosing a Provider for the Next Feature
 
 Factory assets for both providers can coexist, but Spec Kit has one active integration at a time.
-Finish and accept the current feature with its chosen provider before changing integrations. The
+Finish and accept the current feature before changing integrations. The
 owner can then use Spec Kit's native command in the same repository before starting a new feature:
 
 ```powershell
@@ -63,10 +63,15 @@ specify integration switch copilot
 Do not add `--force`. Review the command output and resulting changes, especially any customized
 integration files, before continuing; stop and resolve any reported conflict rather than
 overwriting custom work. Confirm the active integration with `specify integration status --json`.
-Factory agents and installer commands do not run the switch. Do not change providers mid-feature
-or expect another provider to resume in-progress work. Start the next feature from its own approved
-specification and plan; prior accepted feature records remain available as project context.
-Conversation history does not transfer between providers.
+Factory agents and installer commands do not run the switch. Start the next feature from its own
+approved specification and plan; prior accepted feature records remain available as project context.
+
+Conversation history does not transfer between providers, but a [session handoff](#session-handoffs)
+can carry in-progress work to the other provider once its Factory assets are installed (with
+`specfactory init --provider both`, at first install or later). Only one Spec Kit integration is
+normally installed, so the other provider may lack the Spec Kit commands; return any step that needs
+them to the provider with the active integration. Resuming from a handoff does not need, perform, or
+authorize an integration switch.
 
 The existing Gitless `--workspace` mode remains Copilot-only; `--provider claude` and
 `--provider both` are refused for workspaces. Installed asset presence is not evidence of live
@@ -198,6 +203,22 @@ New installations do not install factory workflow hooks or the old controller. E
 Add project-specific agents under `.github/agents/` and skills under `.github/skills/`, following your Copilot runtime's discovery conventions. Factory Lead can delegate to an appropriate available specialist without registering it in a factory controller. Verify discovery in your own runtime; the installer and readiness check validate only the bundled core team.
 
 After installing a Software Factory build that includes `factory-retro`, invoke `/factory-retro` manually in Copilot Chat in the application repository. It reviews only the current conversation and project evidence actually available to it; it does not provide hidden session-history or specialist-telemetry access and does not run automatically. Its only permitted repository change is the requested report, created without overwriting an existing file; it must not alter application files or Factory configuration. Installation and readiness checks confirm file distribution, not live skill discovery or invocation, so verify those in your Copilot runtime.
+
+### Session Handoffs
+
+Invoke `/factory-session-handoff` to save the current session's context, decisions, progress, and next action as one Markdown file. It needs no arguments; optional text describes the next session's focus. Files go to `specs/<feature>/handoffs/`, or to `.factory/handoffs/` when the work belongs to no single feature, and earlier handoffs are never changed. The only other edit it may make is recording an approval you explicitly gave in the conversation but that is missing from the artifact's status text.
+
+To resume, open a new session in Copilot or Claude Code, select Factory Lead, and ask it to continue from the latest session handoff. To avoid relying on discovery, name the file:
+
+```text
+Resume from specs/<feature>/handoffs/<file>.md. Read the artifacts it references, check the repository state, and continue with the next authorized action.
+```
+
+A handoff is supporting context, not approval: the Spec Kit artifacts and current files take precedence. Handoffs are ordinary files, so another checkout sees one only after you share it, for example by committing it yourself, and uncommitted work it mentions does not travel with it.
+
+You can also give the file to a reviewer who has no repository access. Redaction depends on the agent following instructions, so skim the file before sharing it externally. Installation and readiness checks confirm file distribution, not live skill discovery or behavior, so verify those in your own Copilot or Claude Code runtime.
+
+This skill needs a build newer than v0.3.0; v0.3.0 installations stay valid without it. To add it, run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed; refresh alone does not add files. For a Gitless workspace, pass `--workspace` to both commands and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
 
 ### Optional Model Configuration
 

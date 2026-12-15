@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "factory-source" / "shared"
-SKILLS = ("factory-handoff", "factory-retro", "requirements-discovery")
+SKILLS = ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery")
 COPILOT_INSTRUCTION = ".github/instructions/software-factory.instructions.md"
 CLAUDE_RULE = ".claude/rules/software-factory.md"
 

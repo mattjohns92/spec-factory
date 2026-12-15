@@ -187,7 +187,7 @@ class FactoryRetroSkillTests(unittest.TestCase):
         self.assertEqual(SKILL.read_bytes(), BUNDLED_SKILL.read_bytes())
 
     def test_packaged_provider_skill_outputs_match_the_canonical_shared_sources(self):
-        for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+        for name in ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery"):
             canonical = ROOT / "factory-source/shared/skills" / name / "SKILL.md"
             for output in (
                 ROOT / "src/specfactory/assets/.github/skills" / name / "SKILL.md",

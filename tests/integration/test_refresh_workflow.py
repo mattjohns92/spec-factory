@@ -126,6 +126,41 @@ class RefreshWorkflow(unittest.TestCase):
         self.assertIn("[unknown] " + customized, output)
         self.assertEqual(snapshot(self.root), before)
 
+    def test_refresh_then_init_adds_the_session_handoff_skill_to_an_older_install(self):
+        skills = {path for path in self.assets if "factory-session-handoff" in path}
+        self.assertEqual(len(skills), 2)
+        self.seed({path: b"old managed content\n" for path in self.assets if path not in skills})
+
+        def check():
+            # The refreshed scripts in the target, as the owner would run them.
+            with mock.patch.dict(sys.modules):
+                sys.modules.pop("validate_specialist_profiles", None)
+                installed = runpy.run_path(str(self.root / "scripts/check_factory_readiness.py"))
+                return (installed["check_install_manifest"](self.root, installed["default_runner"]),
+                        installed["check_profiles"](self.root))
+
+        code, output, _ = self.run_refresh("y")
+        self.assertEqual(code, 0, output)
+        self.assertFalse(any((self.root / path).exists() for path in skills))
+        recorded = json.loads((self.root / self.manifest).read_text())["files"]
+        self.assertFalse(skills.intersection(recorded))
+        for result in check():
+            self.assertNotEqual(result.status, self.readiness.FAIL, result.finding)
+
+        output = io.StringIO()
+        with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
+            code = self.installer.main(
+                ["--target", str(self.root), "--provider", "both"], stdout=output,
+                readiness_runner=lambda *args: subprocess.CompletedProcess(args, 0, "ready\n", ""),
+            )
+        self.assertEqual(code, 0, output.getvalue())
+        for path, data in self.assets.items():
+            self.assertEqual((self.root / path).read_bytes(), data)
+        recorded = json.loads((self.root / self.manifest).read_text())["files"]
+        self.assertEqual(recorded, {p: self.readiness.fingerprint(d) for p, d in self.assets.items()})
+        for result in check():
+            self.assertEqual(result.status, self.readiness.PASS, result.finding)
+
     def test_fresh_repeat_and_unknown(self):
         with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
             output = io.StringIO()

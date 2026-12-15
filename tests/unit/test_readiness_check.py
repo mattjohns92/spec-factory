@@ -129,6 +129,10 @@ class ReadinessCheckTests(unittest.TestCase):
             "---\nname: factory-retro\ndescription: Retrospectives.\n---\nBody\n",
         )
         self.write(
+            ".github/skills/factory-session-handoff/SKILL.md",
+            "---\nname: factory-session-handoff\ndescription: Session handoffs.\n---\nBody\n",
+        )
+        self.write(
             ".github/hooks/factory-policy.json",
             json.dumps(
                 {
@@ -858,7 +862,77 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 21)
+        self.assertEqual(len(readiness.MANAGED_FILES), 23)
+
+    def v0_3_0_files(self, *providers):
+        """Manifest records shaped like v0.3.0: everything except the session handoff skill."""
+        files = {}
+        for relative in readiness.COMMON_MANAGED_FILES + tuple(
+            path for provider in providers for path in readiness.PROVIDER_FILES[provider]
+        ):
+            path = self.root / relative
+            if "factory-session-handoff" in relative:
+                path.unlink(missing_ok=True)
+                continue
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((REPOSITORY_ROOT / relative).read_bytes())
+            files[relative] = readiness.fingerprint(path.read_bytes())
+        return files
+
+    def test_v0_3_0_manifest_is_complete_for_every_provider_selection(self):
+        for providers in (("copilot",), ("claude",), ("copilot", "claude")):
+            with self.subTest(providers=providers):
+                files = self.v0_3_0_files(*providers)
+                self.write_manifest({"version": 1, "source_revision": "v0.3.0", "files": files})
+                self.assertEqual(readiness._manifest_providers(files), (providers, None))
+                self.assertEqual(readiness.installed_factory_providers(self.root), providers)
+                manifest = readiness.check_install_manifest(self.root, self.runner)
+                self.assertEqual(manifest.status, readiness.PASS, manifest.finding)
+                profiles = readiness.check_profiles(self.root)
+                self.assertEqual(profiles.status, readiness.PASS, profiles.finding)
+
+    def test_v0_3_0_manifest_missing_any_other_provider_file_is_incomplete(self):
+        for provider in ("copilot", "claude"):
+            files = self.v0_3_0_files(provider)
+            for relative in set(files) - set(readiness.COMMON_MANAGED_FILES):
+                # Without this file alone, a Copilot manifest is the supported older inventory.
+                if relative == ".github/instructions/software-factory.instructions.md":
+                    continue
+                with self.subTest(missing=relative):
+                    remaining = {path: value for path, value in files.items() if path != relative}
+                    self.assertEqual(
+                        readiness._manifest_providers(remaining),
+                        ((), f"{provider} Factory asset group is incomplete"),
+                    )
+
+    def test_recorded_session_handoff_skill_must_still_exist_unmodified(self):
+        skill = ".github/skills/factory-session-handoff/SKILL.md"
+        path = self.root / skill
+        path.write_text(path.read_text(encoding="utf-8") + "edited\n", encoding="utf-8")
+        result = self.results()["install-manifest"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(skill, result.finding)
+
+        path.unlink()
+        result = self.results()["install-manifest"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(skill, result.finding)
+        code, output = self.run_main()
+        self.assertNotEqual(code, 0, output)
+
+    def test_present_session_handoff_skill_is_validated(self):
+        skill = ".github/skills/factory-session-handoff/SKILL.md"
+        self.write(skill, "---\nname: factory-session-handoff\n---\nBody\n")
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(f"{skill}: 'description' must be a non-empty string", result.finding)
+
+        (self.root / skill).unlink()
+        (self.root / skill).mkdir()
+        result = self.results()["specialist-profiles"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(f"{skill}: missing", result.finding)
 
     def test_intact_installation_passes(self):
         code, output = self.run_main()

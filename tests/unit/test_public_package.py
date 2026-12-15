@@ -33,10 +33,12 @@ GENERATED_SHARED_OUTPUTS = {
     ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
+    ".github/skills/factory-session-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".claude/rules/software-factory.md",
     ".claude/skills/factory-handoff/SKILL.md",
     ".claude/skills/factory-retro/SKILL.md",
+    ".claude/skills/factory-session-handoff/SKILL.md",
     ".claude/skills/requirements-discovery/SKILL.md",
 }
 # Source files that the bundled copies must match (the accepted, tested originals).
@@ -125,6 +127,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/instructions/software-factory.instructions.md",
                 ".github/skills/factory-handoff/SKILL.md",
                 ".github/skills/factory-retro/SKILL.md",
+                ".github/skills/factory-session-handoff/SKILL.md",
                 ".github/skills/requirements-discovery/SKILL.md",
             ],
         )
@@ -142,6 +145,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".claude/rules/software-factory.md",
                 ".claude/skills/factory-handoff/SKILL.md",
                 ".claude/skills/factory-retro/SKILL.md",
+                ".claude/skills/factory-session-handoff/SKILL.md",
                 ".claude/skills/requirements-discovery/SKILL.md",
             ],
         )

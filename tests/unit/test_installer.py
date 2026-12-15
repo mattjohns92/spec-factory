@@ -726,6 +726,37 @@ class ProviderInstallTests(InstallerTestCase):
         self.assertTrue(all((self.target / path).is_file() for path in readiness.CLAUDE_FILES))
         self.assertIn("updated 1 manifest(s)", output)
 
+    def test_init_adds_and_records_the_session_handoff_skill_on_a_v0_3_0_install(self):
+        for provider in ("copilot", "claude", "both"):
+            with self.subTest(provider=provider):
+                active = "claude" if provider == "claude" else "copilot"
+                self.runner.integration = {
+                    **INTEGRATION_OK,
+                    "default_integration": active,
+                    "installed_integrations": [active],
+                }
+                target = self.make_repo(provider)
+                code, output = self.run_install(target, "--provider", provider)
+                self.assertEqual(code, 0, output)
+                manifest = target / MANIFEST
+                document = json.loads(manifest.read_text(encoding="utf-8"))
+                complete = dict(document["files"])
+                skills = [path for path in complete if "factory-session-handoff" in path]
+                self.assertEqual(len(skills), 2 if provider == "both" else 1)
+                for skill in skills:
+                    (target / skill).unlink()
+                    del document["files"][skill]
+                manifest.write_text(json.dumps(document), encoding="utf-8")
+
+                code, output = self.run_install(target, "--provider", provider)
+
+                self.assertEqual(code, 0, output)
+                self.assertIn(f"Plan: {len(skills)} create", output)
+                for skill in skills:
+                    self.assertEqual((target / skill).read_bytes(), self.source_bytes(skill))
+                document = json.loads(manifest.read_text(encoding="utf-8"))
+                self.assertEqual(document["files"], complete)
+
 
 class ExcludeTests(InstallerTestCase):
     def seed_exclude(self, data):

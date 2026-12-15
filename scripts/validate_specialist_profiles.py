@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -32,7 +33,10 @@ PROVIDERS = {
         ".claude/skills",
     ),
 }
-SKILL_FILES = ("factory-handoff", "factory-retro", "requirements-discovery")
+SKILL_FILES = ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery")
+# Shipped after v0.3.0: refreshed older installs may not have it. The install manifest check
+# still reports it when it was recorded and is missing.
+OPTIONAL_SKILLS = ("factory-session-handoff",)
 
 _KEY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?: +(.*))?")
 _YAML_WORD = re.compile(r"(?:true|false|yes|no|on|off|null|y|n|~)", re.IGNORECASE)
@@ -203,6 +207,8 @@ def _validate_skills(root, skill_root, findings):
     for skill in SKILL_FILES:
         relative = f"{skill_root}/{skill}/SKILL.md"
         path = root / relative
+        if skill in OPTIONAL_SKILLS and not os.path.lexists(path):
+            continue
         if not path.is_file():
             findings.append(f"{relative}: missing")
             continue

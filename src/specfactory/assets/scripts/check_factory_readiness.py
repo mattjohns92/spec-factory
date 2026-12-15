@@ -67,6 +67,7 @@ COPILOT_FILES = (
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
+    ".github/skills/factory-session-handoff/SKILL.md",
 )
 CLAUDE_FILES = (
     ".claude/agents/factory-lead.md",
@@ -78,11 +79,17 @@ CLAUDE_FILES = (
     ".claude/skills/factory-handoff/SKILL.md",
     ".claude/skills/requirements-discovery/SKILL.md",
     ".claude/skills/factory-retro/SKILL.md",
+    ".claude/skills/factory-session-handoff/SKILL.md",
 )
 MANAGED_FILES = tuple(dict.fromkeys(
     (*COMMON_MANAGED_FILES, *COPILOT_FILES, *CLAUDE_FILES)
 ))
 PROVIDER_FILES = {"copilot": COPILOT_FILES, "claude": CLAUDE_FILES}
+# Shipped after v0.3.0, so a manifest from v0.3.0 is complete without them.
+ADDED_AFTER_V0_3_0 = (
+    ".github/skills/factory-session-handoff/SKILL.md",
+    ".claude/skills/factory-session-handoff/SKILL.md",
+)
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -506,15 +513,16 @@ def _manifest_providers(files):
     legacy_copilot = set(LEGACY_COPILOT_FILES) - set(COMMON_MANAGED_FILES)
     for provider, group in PROVIDER_FILES.items():
         group_paths = set(group)
+        required = group_paths - set(ADDED_AFTER_V0_3_0)
         if provider == "copilot":
             has_legacy = legacy_copilot.issubset(paths)
-            has_current = group_paths.issubset(paths)
+            has_current = required.issubset(paths)
             has_new_only = bool((group_paths - legacy_copilot) & paths)
             if has_current or (has_legacy and not has_new_only):
                 providers.append(provider)
             elif (group_paths & paths) or has_legacy:
                 return (), f"{provider} Factory asset group is incomplete"
-        elif group_paths.issubset(paths):
+        elif required.issubset(paths):
             providers.append(provider)
         elif group_paths & paths:
             return (), f"{provider} Factory asset group is incomplete"

@@ -44,7 +44,7 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
         rule.parent.mkdir(parents=True)
         rule.write_text("# Shared Software Factory Policy\n", encoding="utf-8")
         for provider_root in (self.root / ".github/skills", self.root / ".claude/skills"):
-            for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+            for name in ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery"):
                 path = provider_root / name / "SKILL.md"
                 path.parent.mkdir(parents=True)
                 path.write_text(
@@ -456,7 +456,7 @@ class FallbackParserTests(unittest.TestCase):
         instruction = self.root / ".github/instructions/software-factory.instructions.md"
         instruction.parent.mkdir(parents=True)
         instruction.write_text('---\napplyTo: "**"\n---\n\n# policy\n', encoding="utf-8")
-        for name in ("factory-handoff", "factory-retro", "requirements-discovery"):
+        for name in ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery"):
             skill = self.root / ".github/skills" / name / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.write_text(

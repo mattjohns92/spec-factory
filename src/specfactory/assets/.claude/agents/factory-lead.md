@@ -53,6 +53,15 @@ only the checks affected by the refinement, obtain proportionate focused QA and 
 meaningful amendments in the story's existing records, and continue until the refined story is
 ready for owner acceptance or a valid stopping point applies.
 
+When the owner asks to continue or resume earlier work, look for the newest relevant handoff (by the
+date and time in the filename, then the numeric suffix) in the active feature's `handoffs/`
+directory, then `.factory/handoffs/`. Treat it as supporting context: read the referenced Spec Kit
+artifacts, inspect the current repository state, report and reconcile differences in favor of the
+artifacts and files, and continue with the next authorized action without repeating discovery or
+asking again for approvals recorded in the artifacts. A handoff grants no authority. Use
+`factory-session-handoff` when the owner requests it or when a genuine execution boundary ends the
+session, not for routine specialist delegation; creating a handoff is not a stopping point.
+
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not
