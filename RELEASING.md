@@ -34,6 +34,28 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.4.0 Release Notes
+
+- Adds the `factory-session-handoff` skill (Feature 023) for Copilot and Claude Code. `/factory-session-handoff` needs no arguments and writes one portable Markdown document with the session's objective, decisions, progress and next action to `specs/<feature>/handoffs/`, or to `.factory/handoffs/` for work outside a feature. Earlier handoffs are never changed.
+- Factory Lead resumes from the newest relevant handoff when the owner asks to continue, checks it against the Spec Kit artifacts and current files, which take precedence, and continues with the next authorized action. A handoff grants no approval and is not a stopping point.
+- The skill records an explicit, unconditional owner approval in the artifact's status text when it is missing there. Conditional, withdrawn or outdated approvals are not recorded.
+- A handoff can carry in-progress work to the other provider, replacing the Feature 020 rule against it. The active Spec Kit integration is still switched only by the owner, between accepted features.
+- v0.3.0 installations stay valid without the skill. To add it, run `specfactory refresh`, then `specfactory init`. `init` writes nothing if an existing provider file differs from the package, so customized installations must resolve those conflicts first.
+- These are agent instructions, not runtime enforcement. Redaction depends on the agent, so review a handoff before sharing it. Use in a live Copilot session, including Copilot-to-Claude resumption, is unverified.
+
+### Candidate Verification
+
+- Full suite, run as `python -m unittest <module>` for every module under `tests/unit` and `tests/integration`, in parallel: **PASS**, 764 tests, 7 skipped, every module exit 0.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- Candidate wheel and sdist have 36 and 37 members, contain no tests, specs or release notes, and all 26 bundled assets are byte-identical to their source files, with the bundle marker `specfactory-0.4.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced identical wheel contents.
+- SHA-256 wheel: `c21a34c1d0fd9899ce40abec34c7497dcbb84234b1b62089dcd26d32b2978e52`.
+- SHA-256 sdist: `b4b87973f92c4c279a49f052845cd6f0f26ecfef3d14d09f20c69cc9d1781658`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 023 QA — **PASS WITH LIMITATIONS**, including refresh then init on real v0.3.0 installations for each provider selection; Code Review — **PASS WITH NOTES** after corrections, with no blocking findings. Fresh Claude agents created and resumed handoffs in a disposable `test-app/` project, before the final wording edits to the resume instructions. The story was explicitly accepted by the owner.
+
 ## v0.3.0 Release Notes
 
 - Ratifies constitution 3.1.0 (Feature 022, Continuous Story Refinement). Before the owner accepts the active story, during implementation, quickstart verification or the acceptance checkpoint, Factory Lead classifies each owner-requested adjustment by its actual and cumulative impact, without asking the owner to classify it.
