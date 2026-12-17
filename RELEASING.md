@@ -34,6 +34,30 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.5.0 Release Notes
+
+- Adds a UX Designer specialist (Feature 024) for Copilot and Claude Code. Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval, and a fresh context attempts user goals in the running app before reading the design or code. Backend-only work gets neither.
+- Open critical or major usability findings block story acceptance unless the owner waives them.
+- Adds project UX guidelines. On request, Factory Lead drafts `.specify/memory/ux-guidelines.md` and writes or amends it only after owner approval. The file ranks below the constitution, and `init` and `refresh` never create, change or track it.
+- Adds on-demand usability audits, which return a prioritized backlog and change nothing.
+- `specfactory refresh` now also offers files that are new in the package, for providers whose Factory Lead profile is recorded in the install manifest. Upgrading from v0.4.0 no longer needs a separate `init`.
+- A rendered review or audit needs browser tools, which Spec Factory does not install. Without them it is labeled limited.
+- These are agent instructions, not runtime enforcement, and results vary between runs. A review or audit is an AI walkthrough, not feedback from real users. Use in a live Copilot session is unverified.
+
+### Candidate Verification
+
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 829 tests, 7 skipped, exit 0.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- Candidate wheel and sdist have 46 and 47 files, contain no tests, specs or release notes, and all 36 bundled assets are byte-identical to their source files, with the bundle marker `specfactory-0.5.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Installed the published v0.4.0 wheel's files in disposable Spec Kit projects for Copilot, Claude and both, then ran one v0.5.0 `refresh`. The managed files matched a fresh v0.5.0 install in each case, and readiness exited 0.
+- SHA-256 wheel: `d46834a3173ce526b43536e9e621579fd0bedbc6b921283c3be27c9509985cd0`.
+- SHA-256 sdist: `7dfe820e28d9730a51ad09cedabc4175f48e665e4f99a979e40657815e326e0b`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 024 QA and Code Review — **PASS** for all three stories after corrections, with no blocking findings. Claude agents ran blind browser reviews and audits of a test page with eight planted flaws and found all eight. All three stories were explicitly accepted by the owner, with the unverified behavior disclosed.
+
 ## v0.4.0 Release Notes
 
 - Adds the `factory-session-handoff` skill (Feature 023) for Copilot and Claude Code. `/factory-session-handoff` needs no arguments and writes one portable Markdown document with the session's objective, decisions, progress and next action to `specs/<feature>/handoffs/`, or to `.factory/handoffs/` for work outside a feature. Earlier handoffs are never changed.

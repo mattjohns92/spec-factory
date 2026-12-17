@@ -12,7 +12,7 @@ build-backend = "hatchling.build"
 [project]
 # GitHub Release distribution; PyPI registration is not required.
 name = "specfactory"
-version = "0.4.0"
+version = "0.5.0"
 description = "Guided installer for the interactive Software Factory (Spec Kit, GitHub Copilot, and Claude Code)."
 requires-python = ">=3.11"
 dependencies = []

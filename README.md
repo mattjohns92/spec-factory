@@ -14,11 +14,11 @@ The installer does not initialize or repair Spec Kit. If the project is not read
 
 ### Install
 
-Once v0.4.0 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.5.0 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.4.0/specfactory-0.4.0-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.4.0/specfactory-0.4.0-py3-none-any.whl" specfactory init
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.5.0/specfactory-0.5.0-py3-none-any.whl" specfactory init --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.5.0/specfactory-0.5.0-py3-none-any.whl" specfactory init
 ```
 
 The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed asset files only when absent, never overwrites existing assets, maintains the version-1 install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
@@ -89,11 +89,11 @@ The dry run previews without setup commands, prompts, or project writes. These c
 
 ### Multi-Repository VS Code Workspaces
 
-Once v0.4.0 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+Once v0.5.0 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.4.0/specfactory-0.4.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.4.0/specfactory-0.4.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.5.0/specfactory-0.5.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.5.0/specfactory-0.5.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
 ```
 
 For the previously published v0.1.8 wheel, use:
@@ -113,10 +113,10 @@ VS Code's usual single-folder workspace is the simplest layout: open the physica
 
 ### Refreshing an Existing Installation
 
-Once v0.4.0 is published, run its wheel at the root of an existing Gitless workspace:
+Once v0.5.0 is published, run its wheel at the root of an existing Gitless workspace:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.4.0/specfactory-0.4.0-py3-none-any.whl" specfactory refresh --workspace
+uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.5.0/specfactory-0.5.0-py3-none-any.whl" specfactory refresh --workspace
 ```
 
 For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`
@@ -130,8 +130,8 @@ specfactory refresh --workspace
 Use `--workspace` only at a Gitless workspace root with at least two independent child Git
 repositories. `--target "C:\work\my-workspace"` selects another root, and `--dry-run` shows a
 read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1
-install manifest to review managed files. Versions after v0.4.0 also list files that are new in the
-package as `new` and add them with the same confirmation, but only for providers whose
+install manifest to review managed files. From v0.5.0, it also lists files that are new in the
+package as `new` and adds them with the same confirmation, but only for providers whose
 Factory Lead profile is recorded in that manifest; v0.4.0 and earlier update recorded files only.
 Refresh never adds another provider: use an explicit `specfactory init --provider ...` operation for
 that. It does not initialize Spec Kit or modify personal model preferences. This command is not
@@ -220,13 +220,13 @@ A handoff is supporting context, not approval: the Spec Kit artifacts and curren
 
 You can also give the file to a reviewer who has no repository access. Redaction depends on the agent following instructions, so skim the file before sharing it externally. Installation and readiness checks confirm file distribution, not live skill discovery or behavior, so verify those in your own Copilot or Claude Code runtime.
 
-This skill needs v0.4.0 or later; v0.3.0 installations stay valid without it. With a version after v0.4.0, `specfactory refresh` adds it. With v0.4.0 itself, refresh does not add files: run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed. For a Gitless workspace, pass `--workspace` to each command and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
+This skill needs v0.4.0 or later; v0.3.0 installations stay valid without it. With v0.5.0 or later, `specfactory refresh` adds it. With v0.4.0 itself, refresh does not add files: run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed. For a Gitless workspace, pass `--workspace` to each command and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
 
 ### UX Design and Review
 
-In versions after v0.4.0, Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval. Once the story is built, a fresh UX Designer context attempts user goals in the running app before reading the design or code. Open critical or major findings block acceptance unless you waive them. Backend-only work gets neither.
+From v0.5.0, Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval. Once the story is built, a fresh UX Designer context attempts user goals in the running app before reading the design or code. Open critical or major findings block acceptance unless you waive them. Backend-only work gets neither.
 
-To add the UX Designer to an existing installation, run `specfactory refresh` from a version after v0.4.0; v0.4.0 and earlier do not include it. This is an AI walkthrough, not feedback from your users, and its behavior varies between runs.
+To add the UX Designer to an existing installation, run `specfactory refresh` from v0.5.0 or later; v0.4.0 and earlier do not include it. This is an AI walkthrough, not feedback from your users, and its behavior varies between runs.
 
 #### Project UX Guidelines
 
@@ -286,7 +286,7 @@ python scripts/specialist_models.py set-override <role> <model-id>
 python scripts/specialist_models.py resolve <role>
 ```
 
-Roles are `architect`, `engineer`, `qa-engineer`, `code-reviewer`, and, in versions after v0.4.0, `ux-designer`. Existing preference files stay valid: `ux-designer` uses the `balanced` tier in the `budget` and `balanced` presets and `quality` in `quality-first`. Overrides take precedence over the shared model. `python scripts/specialist_models.py report` optionally summarizes available runtime events; missing values remain unknown. Runtime-reported tokens are not necessarily billable usage, and recorded permission events do not prove that a visible prompt appeared or that isolation was enforced.
+Roles are `architect`, `engineer`, `qa-engineer`, `code-reviewer`, and, from v0.5.0, `ux-designer`. Existing preference files stay valid: `ux-designer` uses the `balanced` tier in the `budget` and `balanced` presets and `quality` in `quality-first`. Overrides take precedence over the shared model. `python scripts/specialist_models.py report` optionally summarizes available runtime events; missing values remain unknown. Runtime-reported tokens are not necessarily billable usage, and recorded permission events do not prove that a visible prompt appeared or that isolation was enforced.
 
 ## Development
 
