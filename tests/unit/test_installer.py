@@ -727,6 +727,12 @@ class ProviderInstallTests(InstallerTestCase):
         self.assertIn("updated 1 manifest(s)", output)
 
     def test_init_adds_and_records_the_session_handoff_skill_on_a_v0_3_0_install(self):
+        self.assert_init_adds_missing_files("factory-session-handoff", 1)
+
+    def test_init_adds_and_records_the_ux_files_on_a_v0_4_0_install(self):
+        self.assert_init_adds_missing_files("ux-", 5)
+
+    def assert_init_adds_missing_files(self, name, count_per_provider):
         for provider in ("copilot", "claude", "both"):
             with self.subTest(provider=provider):
                 active = "claude" if provider == "claude" else "copilot"
@@ -741,19 +747,19 @@ class ProviderInstallTests(InstallerTestCase):
                 manifest = target / MANIFEST
                 document = json.loads(manifest.read_text(encoding="utf-8"))
                 complete = dict(document["files"])
-                skills = [path for path in complete if "factory-session-handoff" in path]
-                self.assertEqual(len(skills), 2 if provider == "both" else 1)
-                for skill in skills:
-                    (target / skill).unlink()
-                    del document["files"][skill]
+                added = [path for path in complete if name in path]
+                self.assertEqual(len(added), count_per_provider * (2 if provider == "both" else 1))
+                for path in added:
+                    (target / path).unlink()
+                    del document["files"][path]
                 manifest.write_text(json.dumps(document), encoding="utf-8")
 
                 code, output = self.run_install(target, "--provider", provider)
 
                 self.assertEqual(code, 0, output)
-                self.assertIn(f"Plan: {len(skills)} create", output)
-                for skill in skills:
-                    self.assertEqual((target / skill).read_bytes(), self.source_bytes(skill))
+                self.assertIn(f"Plan: {len(added)} create", output)
+                for path in added:
+                    self.assertEqual((target / path).read_bytes(), self.source_bytes(path))
                 document = json.loads(manifest.read_text(encoding="utf-8"))
                 self.assertEqual(document["files"], complete)
 

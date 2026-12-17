@@ -12,7 +12,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 SPECIALIST_MODELS = REPOSITORY_ROOT / "scripts" / "specialist_models.py"
 LEAD = REPOSITORY_ROOT / ".github" / "agents" / "factory-lead.agent.md"
 HANDOFF = REPOSITORY_ROOT / ".github" / "skills" / "factory-handoff" / "SKILL.md"
-ROLES = ("architect", "engineer", "qa-engineer", "code-reviewer")
+ROLES = ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer")
 
 
 def normalized(path):

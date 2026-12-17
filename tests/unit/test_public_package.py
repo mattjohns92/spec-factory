@@ -20,6 +20,7 @@ COPILOT_ADAPTERS = {
     ".github/agents/architect.agent.md",
     ".github/agents/engineer.agent.md",
     ".github/agents/qa-engineer.agent.md",
+    ".github/agents/ux-designer.agent.md",
     ".github/agents/code-reviewer.agent.md",
 }
 CLAUDE_ADAPTERS = {
@@ -27,6 +28,7 @@ CLAUDE_ADAPTERS = {
     ".claude/agents/architect.md",
     ".claude/agents/engineer.md",
     ".claude/agents/qa-engineer.md",
+    ".claude/agents/ux-designer.md",
     ".claude/agents/code-reviewer.md",
 }
 GENERATED_SHARED_OUTPUTS = {
@@ -34,11 +36,19 @@ GENERATED_SHARED_OUTPUTS = {
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
     ".github/skills/factory-session-handoff/SKILL.md",
+    ".github/skills/factory-ux-audit/SKILL.md",
+    ".github/skills/factory-ux-design/SKILL.md",
+    ".github/skills/factory-ux-guidelines/SKILL.md",
+    ".github/skills/factory-ux-review/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".claude/rules/software-factory.md",
     ".claude/skills/factory-handoff/SKILL.md",
     ".claude/skills/factory-retro/SKILL.md",
     ".claude/skills/factory-session-handoff/SKILL.md",
+    ".claude/skills/factory-ux-audit/SKILL.md",
+    ".claude/skills/factory-ux-design/SKILL.md",
+    ".claude/skills/factory-ux-guidelines/SKILL.md",
+    ".claude/skills/factory-ux-review/SKILL.md",
     ".claude/skills/requirements-discovery/SKILL.md",
 }
 # Source files that the bundled copies must match (the accepted, tested originals).
@@ -124,10 +134,15 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/engineer.agent.md",
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
+                ".github/agents/ux-designer.agent.md",
                 ".github/instructions/software-factory.instructions.md",
                 ".github/skills/factory-handoff/SKILL.md",
                 ".github/skills/factory-retro/SKILL.md",
                 ".github/skills/factory-session-handoff/SKILL.md",
+                ".github/skills/factory-ux-audit/SKILL.md",
+                ".github/skills/factory-ux-design/SKILL.md",
+                ".github/skills/factory-ux-guidelines/SKILL.md",
+                ".github/skills/factory-ux-review/SKILL.md",
                 ".github/skills/requirements-discovery/SKILL.md",
             ],
         )
@@ -142,10 +157,15 @@ class BundledAssetTests(unittest.TestCase):
                 ".claude/agents/engineer.md",
                 ".claude/agents/factory-lead.md",
                 ".claude/agents/qa-engineer.md",
+                ".claude/agents/ux-designer.md",
                 ".claude/rules/software-factory.md",
                 ".claude/skills/factory-handoff/SKILL.md",
                 ".claude/skills/factory-retro/SKILL.md",
                 ".claude/skills/factory-session-handoff/SKILL.md",
+                ".claude/skills/factory-ux-audit/SKILL.md",
+                ".claude/skills/factory-ux-design/SKILL.md",
+                ".claude/skills/factory-ux-guidelines/SKILL.md",
+                ".claude/skills/factory-ux-review/SKILL.md",
                 ".claude/skills/requirements-discovery/SKILL.md",
             ],
         )
@@ -165,6 +185,7 @@ class BundledAssetTests(unittest.TestCase):
             ".github/agents/architect.agent.md",
             ".github/agents/engineer.agent.md",
             ".github/agents/qa-engineer.agent.md",
+            ".github/agents/ux-designer.agent.md",
             ".github/agents/code-reviewer.agent.md",
         ):
             with self.subTest(profile=relative):

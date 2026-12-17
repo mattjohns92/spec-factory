@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,7 +73,7 @@ class RefreshWorkflow(unittest.TestCase):
                             interactive=interactive)
         return code, output.getvalue(), prompts
 
-    def test_recorded_updates_ignore_uninstalled_assets(self):
+    def test_recorded_updates_ignore_assets_outside_the_managed_inventory(self):
         packaged = dict(self.assets)
         old = {path: b"old managed content\n" for path in packaged}
         self.seed(old)
@@ -126,40 +127,234 @@ class RefreshWorkflow(unittest.TestCase):
         self.assertIn("[unknown] " + customized, output)
         self.assertEqual(snapshot(self.root), before)
 
-    def test_refresh_then_init_adds_the_session_handoff_skill_to_an_older_install(self):
-        skills = {path for path in self.assets if "factory-session-handoff" in path}
-        self.assertEqual(len(skills), 2)
-        self.seed({path: b"old managed content\n" for path in self.assets if path not in skills})
+    def installed_checks(self):
+        """Run the refreshed scripts in the target, as the owner would."""
+        with mock.patch.dict(sys.modules):
+            sys.modules.pop("validate_specialist_profiles", None)
+            installed = runpy.run_path(str(self.root / "scripts/check_factory_readiness.py"))
+            return (installed["check_install_manifest"](self.root, installed["default_runner"]),
+                    installed["check_profiles"](self.root))
 
-        def check():
-            # The refreshed scripts in the target, as the owner would run them.
-            with mock.patch.dict(sys.modules):
-                sys.modules.pop("validate_specialist_profiles", None)
-                installed = runpy.run_path(str(self.root / "scripts/check_factory_readiness.py"))
-                return (installed["check_install_manifest"](self.root, installed["default_runner"]),
-                        installed["check_profiles"](self.root))
+    def seed_older(self, provider, absent=("ux-",)):
+        """Seed one provider selection without the files that an older release did not ship."""
+        assets = self.installer._read_source_files(provider)
+        new = {path for path in assets if any(part in path for part in absent)}
+        self.seed({path: b"old managed content\n" for path in assets if path not in new})
+        self.put(".git/info/exclude", b"/.factory/\n")
+        return assets, new
 
+    def test_refresh_alone_adds_new_files_for_installed_providers(self):
+        for provider in ("copilot", "claude", "both"):
+            for absent in (("ux-",), ("ux-", "factory-session-handoff")):
+                with self.subTest(provider=provider, absent=absent):
+                    for name in (".github", ".claude", ".factory", "scripts"):
+                        shutil.rmtree(self.root / name, ignore_errors=True)
+                    assets, new = self.seed_older(provider, absent)
+                    self.assertEqual(len(new), (len(absent) + 4) * (2 if provider == "both" else 1))
+                    before = snapshot(self.root)
+
+                    code, output, prompts = self.run_refresh(dry_run=True)
+                    self.assertEqual((code, prompts), (cli.EXIT_INCOMPLETE, []))
+                    for path in new:
+                        self.assertIn(f"[new] {path}", output)
+                    self.assertEqual(output.count("[new]"), len(new))
+                    code, _, prompts = self.run_refresh("n")
+                    self.assertEqual((code, len(prompts)), (cli.EXIT_REFUSED, 1))
+                    self.assertEqual(snapshot(self.root), before)
+
+                    code, output, prompts = self.run_refresh("y")
+                    self.assertEqual((code, len(prompts)), (0, 1), output)
+                    for path, data in assets.items():
+                        self.assertEqual((self.root / path).read_bytes(), data)
+                    for path in self.assets.keys() - assets.keys():
+                        self.assertFalse((self.root / path).exists(), path)
+                    recorded = json.loads((self.root / self.manifest).read_text())["files"]
+                    self.assertEqual(
+                        recorded, {p: self.readiness.fingerprint(d) for p, d in assets.items()})
+                    for result in self.installed_checks():
+                        self.assertNotEqual(result.status, self.readiness.FAIL, result.finding)
+                    code, output, prompts = self.run_refresh()
+                    self.assertEqual((code, prompts), (0, []), output)
+
+    def test_first_copilot_inventories_are_completed_by_one_refresh(self):
+        agents = {f".github/agents/{name}.agent.md" for name in (
+            "factory-lead", "architect", "engineer", "qa-engineer", "code-reviewer")}
+        v018 = {*agents, ".github/skills/factory-handoff/SKILL.md", *self.readiness.COMMON_MANAGED_FILES}
+        assets = self.installer._read_source_files("copilot")
+        for release, recorded in {
+            "v0.1.8": v018,
+            "v0.2.2": v018 | {".github/skills/requirements-discovery/SKILL.md"},
+        }.items():
+            with self.subTest(release=release):
+                for name in (".github", ".factory", "scripts"):
+                    shutil.rmtree(self.root / name, ignore_errors=True)
+                self.seed({path: b"old managed content\n" for path in recorded})
+                self.put(".git/info/exclude", b"/.factory/\n")
+                code, output, prompts = self.run_refresh("y")
+                self.assertEqual((code, len(prompts)), (0, 1), output)
+                self.assertEqual(output.count("[new]"), len(assets) - len(recorded))
+                files = json.loads((self.root / self.manifest).read_text())["files"]
+                self.assertEqual(files, {p: self.readiness.fingerprint(d) for p, d in assets.items()})
+                self.assertFalse((self.root / ".claude").exists())
+                for result in self.installed_checks():
+                    self.assertEqual(result.status, self.readiness.PASS, result.finding)
+
+    def test_kept_customized_profile_does_not_stop_new_files(self):
+        _, new = self.seed_older("claude")
+        custom = ".claude/agents/engineer.md"
+        self.put(custom, b"my edits\n")
+        code, output, _ = self.run_refresh("", "y")
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"[keep] {custom}", output)
+        self.assertEqual((self.root / custom).read_bytes(), b"my edits\n")
+        for path in new:
+            self.assertEqual((self.root / path).read_bytes(), self.assets[path])
+
+    def test_kept_model_setting_and_new_files_pass_readiness(self):
+        _, new = self.seed_older("copilot")
+        profile = ".github/agents/engineer.agent.md"
+        old = b"---\nname: engineer\nmodel: my-model\n---\nold\n"
+        self.put(profile, old)
+        document = json.loads((self.root / self.manifest).read_text())
+        document["files"][profile] = self.readiness.fingerprint(old)
+        self.put(self.manifest, json.dumps(document).encode())
         code, output, _ = self.run_refresh("y")
         self.assertEqual(code, 0, output)
-        self.assertFalse(any((self.root / path).exists() for path in skills))
-        recorded = json.loads((self.root / self.manifest).read_text())["files"]
-        self.assertFalse(skills.intersection(recorded))
-        for result in check():
+        self.assertIn(b"model: my-model", (self.root / profile).read_bytes())
+        self.assertTrue(all((self.root / path).is_file() for path in new))
+        for result in self.installed_checks():
             self.assertNotEqual(result.status, self.readiness.FAIL, result.finding)
 
-        output = io.StringIO()
-        with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
-            code = self.installer.main(
-                ["--target", str(self.root), "--provider", "both"], stdout=output,
-                readiness_runner=lambda *args: subprocess.CompletedProcess(args, 0, "ready\n", ""),
-            )
-        self.assertEqual(code, 0, output.getvalue())
-        for path, data in self.assets.items():
-            self.assertEqual((self.root / path).read_bytes(), data)
+    def test_occupied_new_path_is_untouched_while_other_new_files_are_added(self):
+        _, new = self.seed_older("copilot")
+        occupied = ".github/agents/ux-designer.agent.md"
+        self.put(occupied, b"my own agent\n")
+        code, output, _ = self.run_refresh("y")
+        self.assertEqual(code, cli.EXIT_INCOMPLETE)
+        self.assertIn(f"[unknown] {occupied}", output)
+        self.assertEqual((self.root / occupied).read_bytes(), b"my own agent\n")
         recorded = json.loads((self.root / self.manifest).read_text())["files"]
-        self.assertEqual(recorded, {p: self.readiness.fingerprint(d) for p, d in self.assets.items()})
-        for result in check():
-            self.assertEqual(result.status, self.readiness.PASS, result.finding)
+        self.assertNotIn(occupied, recorded)
+        self.assertTrue((new - {occupied}).issubset(recorded))
+
+    def test_failed_new_file_is_offered_again(self):
+        _, new = self.seed_older("copilot")
+        failed = sorted(new)[0]
+        replace = refresh._replacement
+
+        def fail(root, directory, relative, *rest):
+            if relative == failed:
+                raise OSError("injected failure")
+            return replace(root, directory, relative, *rest)
+
+        with mock.patch.object(refresh, "_replacement", side_effect=fail):
+            code, output, _ = self.run_refresh("y")
+        self.assertEqual(code, cli.EXIT_INCOMPLETE)
+        self.assertIn("injected failure", output)
+        self.assertFalse((self.root / failed).exists())
+        self.assertNotIn(failed, json.loads((self.root / self.manifest).read_text())["files"])
+        code, output, _ = self.run_refresh("y")
+        self.assertEqual(code, 0, output)
+        self.assertEqual((self.root / failed).read_bytes(), self.assets[failed])
+
+    def test_new_path_created_after_preview_stops_every_write(self):
+        _, new = self.seed_older("copilot")
+        path = sorted(new)[0]
+
+        def create():
+            self.put(path, b"concurrent\n")
+            return "y"
+
+        code, output, _ = self.run_refresh(create)
+        self.assertNotEqual(code, 0)
+        self.assertIn("changed after preview", output)
+        self.assertEqual((self.root / path).read_bytes(), b"concurrent\n")
+        self.assertFalse((self.root / ".factory").exists())
+
+    def test_workspace_refresh_adds_new_copilot_files_only(self):
+        with tempfile.TemporaryDirectory() as name:
+            workspace = Path(os.path.realpath(name))
+            for child in ("one", "two"):
+                (workspace / child).mkdir()
+                self.git(workspace / child, "init", "-q")
+            with mock.patch.object(self, "root", workspace):
+                with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
+                    code = self.installer.main(
+                        ["--target", str(workspace), "--workspace"], stdout=io.StringIO(),
+                        readiness_runner=lambda *args: subprocess.CompletedProcess(args, 0, "ready\n", ""),
+                    )
+                self.assertEqual(code, 0)
+                document = json.loads((workspace / self.manifest).read_text())
+                new = {path for path in document["files"] if "ux-" in path}
+                self.assertEqual(len(new), 5)
+                for path in new:
+                    (workspace / path).unlink()
+                    del document["files"][path]
+                self.put(self.manifest, json.dumps(document).encode())
+                children = {child: snapshot(workspace / child) for child in ("one", "two")}
+                code, output, _ = self.run_refresh("y", workspace=True)
+                self.assertEqual(code, 0, output)
+                self.assertEqual(output.count("[new]"), len(new))
+                for path in new:
+                    self.assertEqual((workspace / path).read_bytes(), self.assets[path])
+                self.assertFalse((workspace / ".claude").exists())
+                self.assertEqual(children, {child: snapshot(workspace / child) for child in children})
+                for result in self.installed_checks():
+                    self.assertNotEqual(result.status, self.readiness.FAIL, result.finding)
+
+    def test_guidelines_and_constitution_survive_install_and_refresh(self):
+        owned = {
+            ".specify/memory/ux-guidelines.md": (
+                "# UX Guidelines\r\n\r\n**Version**: 1.0.0\r\n\r\nUse \u201cR\u00e9sum\u00e9\u201d.  \r\n"
+                "Mixed ending\n\u65e5\u672c\u8a9e without a final newline"
+            ).encode("utf-8"),
+            ".specify/memory/constitution.md": "# R\u00e8gles\r\n\r\nKeep \u2713\r\n".encode("utf-8"),
+        }
+
+        def check(output=""):
+            for path, data in owned.items():
+                self.assertEqual((self.root / path).read_bytes(), data)
+                self.assertNotIn(path, output)
+                self.assertNotIn(path, json.loads((self.root / self.manifest).read_text())["files"])
+                self.assertEqual(list((self.root / ".factory").rglob(Path(path).name)), [])
+
+        for provider in ("copilot", "claude", "both"):
+            with self.subTest(provider=provider):
+                for name in (".github", ".claude", ".factory", ".specify", "scripts"):
+                    shutil.rmtree(self.root / name, ignore_errors=True)
+                for path, data in owned.items():
+                    self.put(path, data)
+                with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):
+                    output = io.StringIO()
+                    code = self.installer.main(
+                        ["--target", str(self.root), "--provider", provider], stdout=output,
+                        readiness_runner=lambda *args: subprocess.CompletedProcess(args, 0, "ready\n", ""),
+                    )
+                self.assertEqual(code, 0, output.getvalue())
+                check(output.getvalue())
+
+                # Refresh an installation that predates the guidelines skill and has an outdated file.
+                document = json.loads((self.root / self.manifest).read_text())
+                skills = [path for path in document["files"] if "factory-ux-guidelines" in path]
+                self.assertEqual(len(skills), 2 if provider == "both" else 1)
+                for path in skills:
+                    (self.root / path).unlink()
+                    del document["files"][path]
+                self.put(self.manifest, json.dumps(document).encode())
+                for result in self.installed_checks():
+                    self.assertEqual(result.status, self.readiness.PASS, result.finding)
+                outdated = next(path for path in document["files"] if "factory-retro" in path)
+                self.put(outdated, b"old managed content\n")
+                document["files"][outdated] = self.readiness.fingerprint(b"old managed content\n")
+                self.put(self.manifest, json.dumps(document).encode())
+
+                code, output, prompts = self.run_refresh("y")
+                self.assertEqual((code, len(prompts)), (0, 1), output)
+                self.assertEqual(output.count("[new]"), len(skills))
+                for path in (*skills, outdated):
+                    self.assertEqual((self.root / path).read_bytes(), self.assets[path])
+                self.assertEqual(len(list((self.root / ".factory/refresh-backups").iterdir())), 1)
+                check(output)
 
     def test_fresh_repeat_and_unknown(self):
         with mock.patch.object(self.installer, "_spec_kit_refusal", return_value=None):

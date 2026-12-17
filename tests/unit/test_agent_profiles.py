@@ -20,6 +20,18 @@ PROFILE_PATHS = (
     "engineer.agent.md",
     "qa-engineer.agent.md",
     "code-reviewer.agent.md",
+    "ux-designer.agent.md",
+)
+SKILL_NAMES = (
+    "factory-handoff", "factory-retro", "factory-session-handoff", "factory-ux-audit",
+    "factory-ux-design", "factory-ux-guidelines", "factory-ux-review", "requirements-discovery",
+)
+UX_FRONTMATTER = (
+    "name: UX Designer\n"
+    "description: Designs and reviews usability.\n"
+    "include-custom-instructions: true\n"
+    "strict-tools-list: true\n"
+    'tools: ["read", "grep", "glob", "skill", "playwright/browser_click"]'
 )
 
 
@@ -44,7 +56,7 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
         rule.parent.mkdir(parents=True)
         rule.write_text("# Shared Software Factory Policy\n", encoding="utf-8")
         for provider_root in (self.root / ".github/skills", self.root / ".claude/skills"):
-            for name in ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery"):
+            for name in SKILL_NAMES:
                 path = provider_root / name / "SKILL.md"
                 path.parent.mkdir(parents=True)
                 path.write_text(
@@ -65,6 +77,8 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
                     "strict-tools-list: true\n"
                     "tools: [read, grep, glob]"
                 )
+            elif profile_path == "ux-designer.agent.md":
+                frontmatter = UX_FRONTMATTER
             else:
                 frontmatter = (
                     f"name: {profile_path.removesuffix('.agent.md')}\n"
@@ -242,6 +256,94 @@ class SpecialistProfileValidatorTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("reviewer tools must contain exactly Read, Grep, and Glob", result.stderr)
+
+    def test_ux_profile_is_optional_but_validated_when_present(self):
+        for path in (self.agent_directory / "ux-designer.agent.md", self.claude_agents / "ux-designer.md"):
+            path.unlink()
+        self.assertEqual(validator_module.validate_profiles(self.root), [])
+        (self.claude_agents / "ux-designer.md").write_text("no frontmatter\n", encoding="utf-8")
+        self.assertTrue(validator_module.validate_profiles(self.root))
+
+    def test_rejects_unsafe_copilot_ux_tools(self):
+        base = "name: UX Designer\ndescription: UX.\ninclude-custom-instructions: true\n"
+        strict = base + "strict-tools-list: true\n"
+        cases = [
+            (strict + f'tools: ["read", "{tool}"]', f"must not grant {tool}")
+            for tool in (
+                "edit", "write", "execute", "task", "playwright/*", "playwright/browser_evaluate",
+                "playwright/browser_run_code_unsafe", "playwright/browser_run_code",
+                "playwright/browser_file_upload", "playwright/browser_drop", "other/anything",
+            )
+        ]
+        cases += [
+            (strict.rstrip("\n"), "'tools' must be a list of strings"),
+            (strict + "tools: read", "'tools' must be a list of strings"),
+            (base + 'tools: ["read"]', "'strict-tools-list' must be true"),
+        ]
+        for frontmatter, expected in cases:
+            with self.subTest(frontmatter=frontmatter):
+                self.write_profile("ux-designer.agent.md", frontmatter)
+                findings = "\n".join(validator_module.validate_profiles(self.root))
+                self.assertIn(".github/agents/ux-designer.agent.md: ", findings)
+                self.assertIn(expected, findings)
+
+    def test_rejects_unsafe_claude_ux_tools(self):
+        base = "name: UX Designer\ndescription: UX.\n"
+        cases = [
+            (f"{base}tools: Read, {tool}", f"must not grant {tool}")
+            for tool in (
+                "Edit", "Write", "NotebookEdit", "Bash", "Task", "Agent", "mcp__other__*",
+                "mcp__playwright", "mcp__playwright__*", "mcp__playwright__browser_evaluate",
+                "mcp__playwright__browser_run_code_unsafe", "mcp__playwright__browser_run_code",
+                "mcp__playwright__browser_file_upload", "mcp__playwright__browser_drop",
+                "mcp__playwright__browser_unknown",
+            )
+        ]
+        cases += [
+            (base.rstrip("\n"), "'tools' must be a non-empty Claude tool list"),
+            (base + 'tools: ["Read"]', "'tools' must be a non-empty Claude tool list"),
+            # A denylist does not make a whole-server grant acceptable.
+            (f"{base}tools: Read, mcp__playwright__*\ndisallowedTools: mcp__playwright__browser_evaluate",
+             "must not grant mcp__playwright__*"),
+        ]
+        for frontmatter, expected in cases:
+            with self.subTest(frontmatter=frontmatter):
+                self.write_claude_profile("ux-designer.agent.md", frontmatter)
+                findings = "\n".join(validator_module.validate_profiles(self.root))
+                self.assertIn(".claude/agents/ux-designer.md: ", findings)
+                self.assertIn(expected, findings)
+        self.write_claude_profile(
+            "ux-designer.agent.md", f"{base}tools: Read, Skill, mcp__playwright__browser_click"
+        )
+        self.assertEqual(validator_module.validate_profiles(self.root), [])
+
+    def test_rejects_ux_profile_fields_that_bypass_the_tool_list(self):
+        claude = "name: UX Designer\ndescription: UX.\ntools: Read"
+        for field in ("mcpServers: {}", "mcp-servers: {}", "hooks: {}", "permissionMode: bypassPermissions",
+                      "memory: project"):
+            expected = f"must not set '{field.split(':')[0]}'"
+            with self.subTest(field=field):
+                self.write_profile("ux-designer.agent.md", f"{UX_FRONTMATTER}\n{field}")
+                self.write_claude_profile("ux-designer.agent.md", f"{claude}\n{field}")
+                self.assertEqual(validator_module.validate_profiles(self.root), [
+                    f".github/agents/ux-designer.agent.md: {expected}",
+                    f".claude/agents/ux-designer.md: {expected}",
+                ])
+
+    def test_rejects_duplicate_ux_profile_keys(self):
+        # The last duplicate wins, so an unsafe earlier line would otherwise pass unnoticed.
+        self.write_profile("ux-designer.agent.md", 'tools: ["execute"]\n' + UX_FRONTMATTER)
+        self.write_claude_profile(
+            "ux-designer.agent.md", "name: UX Designer\ndescription: UX.\ntools: Bash\ntools: Read"
+        )
+        expected = [
+            f"{path}: duplicate frontmatter key 'tools'"
+            for path in (".github/agents/ux-designer.agent.md", ".claude/agents/ux-designer.md")
+        ]
+        self.assertEqual(validator_module.validate_profiles(self.root), expected)
+        with mock.patch.object(validator_module, "yaml", None):
+            findings = validator_module.validate_profiles(self.root)
+        self.assertEqual([finding for finding in findings if "ux-designer" in finding], expected)
 
     def test_requires_claude_shared_rule_for_project_instruction_inheritance(self):
         (self.root / ".claude/rules/software-factory.md").unlink()
@@ -455,8 +557,8 @@ class FallbackParserTests(unittest.TestCase):
             self.write_profile(name)
         instruction = self.root / ".github/instructions/software-factory.instructions.md"
         instruction.parent.mkdir(parents=True)
-        instruction.write_text('---\napplyTo: "**"\n---\n\n# policy\n', encoding="utf-8")
-        for name in ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery"):
+        instruction.write_text('---\napplyTo: "**"\n---\n\n# Shared Software Factory Policy\n', encoding="utf-8")
+        for name in SKILL_NAMES:
             skill = self.root / ".github/skills" / name / "SKILL.md"
             skill.parent.mkdir(parents=True)
             skill.write_text(
@@ -474,6 +576,8 @@ class FallbackParserTests(unittest.TestCase):
                     "strict-tools-list: true\n"
                     'tools: ["read", "grep", "glob"]'
                 )
+            elif name == "ux-designer.agent.md":
+                frontmatter = UX_FRONTMATTER
             else:
                 frontmatter = (
                     f"name: {name.removesuffix('.agent.md')}\ndescription: Specialist profile.\n"

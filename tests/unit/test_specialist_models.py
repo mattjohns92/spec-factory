@@ -79,18 +79,33 @@ class SpecialistModelsTests(unittest.TestCase):
         self.set_tier("quality", "model-quality")
         self.set_preset("budget")
 
-        # architect, engineer, code-reviewer -> balanced; qa-engineer -> budget
+        # architect, engineer, code-reviewer, ux-designer -> balanced; qa-engineer -> budget
         self.assertEqual(self.run_resolve("architect").stdout.strip(), "model-balanced")
         self.assertEqual(self.run_resolve("engineer").stdout.strip(), "model-balanced")
         self.assertEqual(self.run_resolve("qa-engineer").stdout.strip(), "model-budget")
         self.assertEqual(self.run_resolve("code-reviewer").stdout.strip(), "model-balanced")
+        self.assertEqual(self.run_resolve("ux-designer").stdout.strip(), "model-balanced")
+
+    def test_preferences_written_before_the_ux_role_stay_valid_and_unchanged(self):
+        older = json.dumps({
+            "version": 1,
+            "preset": "budget",
+            "tiers": {"budget": "model-budget", "balanced": "model-balanced", "quality": None},
+            "overrides": {"architect": "model-a", "code-reviewer": "model-c"},
+        })
+        self.config_path.write_text(older, encoding="utf-8")
+        result = self.run_resolve("ux-designer")
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, "model-balanced"), result.stderr)
+        self.assertEqual(self.run_resolve("code-reviewer").stdout.strip(), "model-c")
+        self.assertIn("ux-designer: model-balanced", self.run_status().stdout)
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), older)
 
     def test_balanced_preset_map(self):
         self.set_tier("balanced", "model-balanced-tier")
         self.set_preset("balanced")
 
         # all roles -> balanced
-        for role in ("architect", "engineer", "qa-engineer", "code-reviewer"):
+        for role in ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer"):
             self.assertEqual(self.run_resolve(role).stdout.strip(), "model-balanced-tier")
 
     def test_quality_first_preset_map(self):
@@ -98,7 +113,7 @@ class SpecialistModelsTests(unittest.TestCase):
         self.set_preset("quality-first")
 
         # all roles -> quality
-        for role in ("architect", "engineer", "qa-engineer", "code-reviewer"):
+        for role in ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer"):
             self.assertEqual(self.run_resolve(role).stdout.strip(), "model-quality-tier")
 
     # (3) Changing the preset changes the resolved ID that resolve prints for subsequent calls
@@ -747,6 +762,7 @@ class SpecialistModelsTests(unittest.TestCase):
             "engineer.agent.md",
             "qa-engineer.agent.md",
             "code-reviewer.agent.md",
+            "ux-designer.agent.md",
         ]
         for profile in specialist_profiles:
             profile_path = REPOSITORY_ROOT / ".github" / "agents" / profile

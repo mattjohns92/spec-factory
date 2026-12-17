@@ -38,3 +38,15 @@ python test-app\app.py --numbered "Write a test"
 python test-app\app.py --numbered --uppercase "Write a test"
 python test-app\app.py --uppercase --numbered
 ```
+
+## Web page
+
+`web.py` serves a small task page with the Python standard library:
+
+```powershell
+python test-app\web.py
+```
+
+Open the address it prints. Pass `--port` to choose another port, and press
+Ctrl+C to stop. The page listens only on this computer (`127.0.0.1`). Tasks are
+kept in memory and return to the sample tasks when you restart it.

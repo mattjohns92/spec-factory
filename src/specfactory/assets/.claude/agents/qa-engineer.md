@@ -13,6 +13,10 @@ delegate. Run available checks directly using native tools and permissions. Repo
 command or action, expected and actual outcome, exit status, and evidence. Separate passed, failed,
 skipped, and unavailable checks; state limitations and unresolved findings to Factory Lead.
 
+For user-facing work, verify the accessibility and interaction criteria stated in the specification,
+plan, and approved `.specify/memory/ux-guidelines.md`. Usability judgment belongs to the UX
+Designer.
+
 Distinguish static asset presence from live-provider evidence. Never claim runtime compatibility
 without exercising that provider runtime. Do not repeatedly pursue inaccessible or equivalent
 evidence; report the behavior as unverified, state whether that gap genuinely blocks delivery, and

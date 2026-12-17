@@ -10,6 +10,11 @@ import uuid
 
 from . import bundle
 
+LEAD_PROFILES = {
+    "copilot": ".github/agents/factory-lead.agent.md",
+    "claude": ".claude/agents/factory-lead.md",
+}
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -51,7 +56,7 @@ def _safe_path(path):
 
 
 def inspect_current(root, children=()):
-    """Inspect validated installed assets against the package's complete inventory."""
+    """Inspect installed assets, plus package files that are new for the installed providers."""
     installer = bundle.load_script("install_factory")
     return inspect(root, installer._read_source_files("both"), children, installed_only=True)
 
@@ -182,6 +187,14 @@ def inspect(root, assets, children=(), *, installed_only=False):
         except (UnicodeError, ValueError, AttributeError, KeyError) as error:
             problem = f"invalid manifest: {error}"
 
+    # Files that are absent and unrecorded are offered only for providers already installed, meaning
+    # that their Factory Lead profile is recorded. Requiring a complete asset group instead would
+    # hide the files that older releases did not ship.
+    offered = {
+        *readiness.COMMON_MANAGED_FILES,
+        *(path for provider, lead in LEAD_PROFILES.items() if lead in records
+          for path in readiness.PROVIDER_FILES[provider]),
+    }
     entries = []
     for path, proposed in assets.items():
         if in_child(path):
@@ -190,7 +203,7 @@ def inspect(root, assets, children=(), *, installed_only=False):
         state, reason, current = observe(path)
         recorded = records.get(path)
         owned = recorded is not None
-        if installed_only and not problem and not owned and state == "create":
+        if installed_only and not problem and not owned and state == "create" and path not in offered:
             continue
         diff = ""
         if state == "conflict":

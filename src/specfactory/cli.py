@@ -512,7 +512,8 @@ def _build_parser():
     upgrade.add_argument("--recover", action="store_true", help="restore the backup of an interrupted upgrade")
     refresh = commands.add_parser(
         "refresh", help="review and refresh managed files from the installed package",
-        description="Preview managed-file updates and confirm selected changes once.",
+        description="Preview managed-file updates, including files new in this package for providers "
+                    "already installed, and confirm them once. Never adds a provider.",
     )
     refresh.add_argument("--target", help="installation root (default: current directory)")
     refresh.add_argument("--workspace", action="store_true", help="refresh a Gitless workspace root")

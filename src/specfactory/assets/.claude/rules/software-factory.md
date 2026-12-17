@@ -56,3 +56,13 @@ their responsibilities and tools, but must not weaken these rules.
   without evidence from that provider's runtime.
 - Preserve acceptance checkpoints. Passing checks do not constitute owner acceptance or authorize
   starting a later story.
+
+## User experience
+
+- Approved `.specify/memory/ux-guidelines.md`, where present, governs user-facing design,
+  implementation, and review. It ranks below the project's constitution. Consult it only for
+  user-facing work, and refer conflicts to Factory Lead and the owner.
+- Initial guidelines, material amendments, and material deviations require owner approval;
+  compliant routine design does not.
+- Open critical or major usability findings block story acceptance unless the owner explicitly
+  waives them.

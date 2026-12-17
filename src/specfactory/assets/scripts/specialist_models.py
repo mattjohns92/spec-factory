@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 
-ROLES = ("architect", "engineer", "qa-engineer", "code-reviewer")
+ROLES = ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer")
 TIERS = ("budget", "balanced", "quality")
 PRESETS = {
     "budget": {
@@ -15,6 +15,7 @@ PRESETS = {
         "engineer": "balanced",
         "qa-engineer": "budget",
         "code-reviewer": "balanced",
+        "ux-designer": "balanced",
     },
     "balanced": {role: "balanced" for role in ROLES},
     "quality-first": {role: "quality" for role in ROLES},

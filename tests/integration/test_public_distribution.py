@@ -46,21 +46,31 @@ ASSET_FILES = (
     ".claude/agents/engineer.md",
     ".claude/agents/factory-lead.md",
     ".claude/agents/qa-engineer.md",
+    ".claude/agents/ux-designer.md",
     ".claude/rules/software-factory.md",
     ".claude/skills/factory-handoff/SKILL.md",
     ".claude/skills/factory-retro/SKILL.md",
     ".claude/skills/factory-session-handoff/SKILL.md",
+    ".claude/skills/factory-ux-audit/SKILL.md",
+    ".claude/skills/factory-ux-design/SKILL.md",
+    ".claude/skills/factory-ux-guidelines/SKILL.md",
+    ".claude/skills/factory-ux-review/SKILL.md",
     ".claude/skills/requirements-discovery/SKILL.md",
     ".github/agents/architect.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/agents/engineer.agent.md",
     ".github/agents/factory-lead.agent.md",
     ".github/agents/qa-engineer.agent.md",
+    ".github/agents/ux-designer.agent.md",
     ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
     ".github/skills/factory-session-handoff/SKILL.md",
+    ".github/skills/factory-ux-audit/SKILL.md",
+    ".github/skills/factory-ux-design/SKILL.md",
+    ".github/skills/factory-ux-guidelines/SKILL.md",
+    ".github/skills/factory-ux-review/SKILL.md",
     "scripts/check_factory_readiness.py",
     "scripts/install_factory.py",
     "scripts/specialist_models.py",
@@ -90,12 +100,17 @@ MANAGED = (
     ".github/agents/architect.agent.md",
     ".github/agents/engineer.agent.md",
     ".github/agents/qa-engineer.agent.md",
+    ".github/agents/ux-designer.agent.md",
     ".github/agents/code-reviewer.agent.md",
     ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
     ".github/skills/factory-session-handoff/SKILL.md",
+    ".github/skills/factory-ux-audit/SKILL.md",
+    ".github/skills/factory-ux-design/SKILL.md",
+    ".github/skills/factory-ux-guidelines/SKILL.md",
+    ".github/skills/factory-ux-review/SKILL.md",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
@@ -805,6 +820,10 @@ class B1CleanWheelInstallTests(WorldTestCase):
 
     def test_refresh_uses_installed_wheel_and_preserves_preview(self):
         world = World()
+        guidelines = world.project / ".specify/memory/ux-guidelines.md"
+        guidelines.write_bytes("# R\u00e8gles UX\r\n\r\nKeep \u2713\r\n".encode("utf-8"))
+        owned = {path: path.read_bytes() for path in guidelines.parent.iterdir()}
+        self.assertEqual({path.name for path in owned}, {"constitution.md", "ux-guidelines.md"})
         installed = world.guided(["init", "--non-interactive", "--yes"], [])
         self.assertEqual(installed["code"], 0, installed["stdout"])
         relative = MANAGED[0]
@@ -824,6 +843,7 @@ class B1CleanWheelInstallTests(WorldTestCase):
         self.assertEqual(len(outcome["prompts"]), 1)
         self.assertEqual(path.read_bytes(), wheel_bytes()[f"specfactory/assets/{relative}"])
         self.assertIn("Backup:", outcome["stdout"])
+        self.assertEqual({path: path.read_bytes() for path in guidelines.parent.iterdir()}, owned)
 
     def test_published_wheel_installs_both_complete_provider_asset_sets(self):
         world = World()

@@ -17,10 +17,27 @@ PROFILE_FILES = (
     "engineer.agent.md",
     "qa-engineer.agent.md",
     "code-reviewer.agent.md",
+    "ux-designer.agent.md",
 )
 REVIEWER_PROFILE = "code-reviewer.agent.md"
 REVIEWER_TOOLS = {"read", "grep", "glob"}
 CLAUDE_REVIEWER_TOOLS = {"Read", "Grep", "Glob"}
+UX_PROFILE = "ux-designer.agent.md"
+# The UX Designer may read, search, load skills, and use these Playwright MCP tools. Anything else
+# is rejected, including a whole-server grant, so editing, shell, delegation, code execution, file
+# upload, and unknown tools all fail closed.
+UX_TOOLS = {"read", "grep", "glob", "skill"}
+CLAUDE_UX_TOOLS = {"Read", "Grep", "Glob", "Skill"}
+UX_BROWSER_TOOLS = {
+    "browser_click", "browser_close", "browser_console_messages", "browser_fill_form",
+    "browser_find", "browser_handle_dialog", "browser_hover", "browser_navigate",
+    "browser_navigate_back", "browser_press_key", "browser_resize", "browser_select_option",
+    "browser_snapshot", "browser_tabs", "browser_take_screenshot", "browser_type",
+    "browser_wait_for",
+}
+# These would add servers, commands, permissions, or (for Claude Code memory) file editing tools
+# that the tool list does not show.
+UX_FORBIDDEN_FIELDS = ("mcpServers", "mcp-servers", "hooks", "permissionMode", "memory")
 PROVIDERS = {
     "copilot": (
         ".github/agents",
@@ -33,10 +50,17 @@ PROVIDERS = {
         ".claude/skills",
     ),
 }
-SKILL_FILES = ("factory-handoff", "factory-retro", "factory-session-handoff", "requirements-discovery")
-# Shipped after v0.3.0: refreshed older installs may not have it. The install manifest check
-# still reports it when it was recorded and is missing.
-OPTIONAL_SKILLS = ("factory-session-handoff",)
+SKILL_FILES = (
+    "factory-handoff", "factory-retro", "factory-session-handoff", "factory-ux-audit",
+    "factory-ux-design", "factory-ux-guidelines", "factory-ux-review", "requirements-discovery",
+)
+# Shipped after v0.3.0: older installs may not have them. The install manifest check still
+# reports one that was recorded and is missing.
+OPTIONAL_PROFILES = (UX_PROFILE,)
+OPTIONAL_SKILLS = (
+    "factory-session-handoff", "factory-ux-audit", "factory-ux-design", "factory-ux-guidelines",
+    "factory-ux-review",
+)
 
 _KEY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?: +(.*))?")
 _YAML_WORD = re.compile(r"(?:true|false|yes|no|on|off|null|y|n|~)", re.IGNORECASE)
@@ -118,7 +142,12 @@ def _fallback_metadata(lines):
     return metadata
 
 
-def _frontmatter(content, relative_path, findings):
+def _report_duplicate_keys(keys, relative_path, findings):
+    for key in sorted({key for key in keys if keys.count(key) > 1}):
+        findings.append(f"{relative_path}: duplicate frontmatter key '{key}'")
+
+
+def _frontmatter(content, relative_path, findings, unique_keys=False):
     lines = content.splitlines()
     if not lines or lines[0].strip() != "---":
         findings.append(f"{relative_path}: missing YAML frontmatter opening delimiter '---'")
@@ -134,15 +163,20 @@ def _frontmatter(content, relative_path, findings):
 
     if yaml is None:
         try:
-            return _fallback_metadata(lines[1:closing_index])
+            metadata = _fallback_metadata(lines[1:closing_index])
         except _Unsupported:
             findings.append(
                 f"{relative_path}: unsupported frontmatter syntax; install PyYAML to validate"
             )
             return None
+        if unique_keys:
+            keys = [line.partition(":")[0] for line in lines[1:closing_index] if line.strip(" ")]
+            _report_duplicate_keys(keys, relative_path, findings)
+        return metadata
 
+    text = "\n".join(lines[1:closing_index])
     try:
-        metadata = yaml.safe_load("\n".join(lines[1:closing_index]))
+        metadata = yaml.safe_load(text)
     except yaml.YAMLError as error:
         detail = getattr(error, "problem", None) or str(error).splitlines()[0]
         findings.append(f"{relative_path}: invalid YAML frontmatter: {detail}")
@@ -151,6 +185,10 @@ def _frontmatter(content, relative_path, findings):
     if not isinstance(metadata, dict):
         findings.append(f"{relative_path}: YAML frontmatter must be a mapping")
         return None
+    if unique_keys:
+        # safe_load silently keeps the last duplicate, so inspect the keys before they are merged.
+        keys = [key.value for key, _ in yaml.compose(text, Loader=yaml.SafeLoader).value]
+        _report_duplicate_keys(keys, relative_path, findings)
     return metadata
 
 
@@ -161,7 +199,9 @@ def _validate_profile(profile_path, relative_path, findings, provider="copilot")
         findings.append(f"{relative_path}: unable to read profile: {error}")
         return
 
-    metadata = _frontmatter(content, relative_path, findings)
+    profile_name = relative_path.rsplit("/", 1)[-1]
+    is_ux_profile = profile_name in (UX_PROFILE, "ux-designer.md")
+    metadata = _frontmatter(content, relative_path, findings, unique_keys=is_ux_profile)
     if metadata is None:
         return
 
@@ -180,7 +220,9 @@ def _validate_profile(profile_path, relative_path, findings, provider="copilot")
         if "settingSources" in metadata:
             findings.append(f"{relative_path}: must inherit project instructions")
 
-    profile_name = relative_path.rsplit("/", 1)[-1]
+    if is_ux_profile:
+        _validate_ux_tools(metadata, relative_path, findings, provider)
+        return
     if profile_name not in (REVIEWER_PROFILE, "code-reviewer.md"):
         return
     if provider == "copilot":
@@ -201,6 +243,32 @@ def _validate_profile(profile_path, relative_path, findings, provider="copilot")
         tools = metadata.get("tools")
         if isinstance(tools, str) and set(part.strip() for part in tools.split(",")) != CLAUDE_REVIEWER_TOOLS:
             findings.append(f"{relative_path}: reviewer tools must contain exactly Read, Grep, and Glob")
+
+
+def _validate_ux_tools(metadata, relative_path, findings, provider):
+    for field in UX_FORBIDDEN_FIELDS:
+        if field in metadata:
+            findings.append(f"{relative_path}: must not set '{field}'")
+    if provider == "copilot":
+        if metadata.get("strict-tools-list") is not True:
+            findings.append(f"{relative_path}: 'strict-tools-list' must be true")
+        tools = metadata.get("tools")
+        if not isinstance(tools, list) or any(not isinstance(tool, str) for tool in tools):
+            findings.append(f"{relative_path}: 'tools' must be a list of strings")
+            return
+        rejected = set(tools) - UX_TOOLS - {f"playwright/{tool}" for tool in UX_BROWSER_TOOLS}
+    else:
+        tools = metadata.get("tools")
+        if not isinstance(tools, str):
+            return  # already reported as an invalid Claude tool list
+        rejected = (
+            {tool.strip() for tool in tools.split(",")} - CLAUDE_UX_TOOLS
+            - {f"mcp__playwright__{tool}" for tool in UX_BROWSER_TOOLS}
+        )
+    if rejected:
+        findings.append(
+            f"{relative_path}: 'tools' must not grant {', '.join(sorted(rejected))}"
+        )
 
 
 def _validate_skills(root, skill_root, findings):
@@ -239,6 +307,8 @@ def validate_profiles(repository_root, providers=("copilot", "claude")):
             else:
                 name = filename.removesuffix(".agent.md") + ".md"
             relative = f"{agent_root}/{name}"
+            if filename in OPTIONAL_PROFILES and not os.path.lexists(repository_root / relative):
+                continue
             _validate_profile(repository_root / relative, relative, findings, provider=provider)
         try:
             instruction = (repository_root / instruction_path).read_text(encoding="utf-8")
@@ -247,7 +317,7 @@ def validate_profiles(repository_root, providers=("copilot", "claude")):
         else:
             if provider == "copilot" and 'applyTo: "**"' not in instruction:
                 findings.append(f"{instruction_path}: must apply to all project files")
-            if provider == "claude" and "Shared Software Factory Policy" not in instruction:
+            if "Shared Software Factory Policy" not in instruction:
                 findings.append(f"{instruction_path}: shared Factory policy is missing")
         _validate_skills(repository_root, skill_root, findings)
     return findings

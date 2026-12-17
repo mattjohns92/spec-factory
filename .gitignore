@@ -6,4 +6,7 @@ __pycache__/
 /.test-workspaces
 .venv/
 venv/
-/test-app
+/test-app/*
+!/test-app/README.md
+!/test-app/app.py
+!/test-app/web.py

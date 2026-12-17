@@ -63,11 +63,16 @@ COPILOT_FILES = (
     ".github/agents/engineer.agent.md",
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/code-reviewer.agent.md",
+    ".github/agents/ux-designer.agent.md",
     ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
     ".github/skills/factory-retro/SKILL.md",
     ".github/skills/factory-session-handoff/SKILL.md",
+    ".github/skills/factory-ux-audit/SKILL.md",
+    ".github/skills/factory-ux-design/SKILL.md",
+    ".github/skills/factory-ux-guidelines/SKILL.md",
+    ".github/skills/factory-ux-review/SKILL.md",
 )
 CLAUDE_FILES = (
     ".claude/agents/factory-lead.md",
@@ -75,20 +80,36 @@ CLAUDE_FILES = (
     ".claude/agents/engineer.md",
     ".claude/agents/qa-engineer.md",
     ".claude/agents/code-reviewer.md",
+    ".claude/agents/ux-designer.md",
     ".claude/rules/software-factory.md",
     ".claude/skills/factory-handoff/SKILL.md",
     ".claude/skills/requirements-discovery/SKILL.md",
     ".claude/skills/factory-retro/SKILL.md",
     ".claude/skills/factory-session-handoff/SKILL.md",
+    ".claude/skills/factory-ux-audit/SKILL.md",
+    ".claude/skills/factory-ux-design/SKILL.md",
+    ".claude/skills/factory-ux-guidelines/SKILL.md",
+    ".claude/skills/factory-ux-review/SKILL.md",
 )
 MANAGED_FILES = tuple(dict.fromkeys(
     (*COMMON_MANAGED_FILES, *COPILOT_FILES, *CLAUDE_FILES)
 ))
+COPILOT_INSTRUCTIONS = ".github/instructions/software-factory.instructions.md"
 PROVIDER_FILES = {"copilot": COPILOT_FILES, "claude": CLAUDE_FILES}
-# Shipped after v0.3.0, so a manifest from v0.3.0 is complete without them.
+# Shipped after v0.3.0, so an older manifest is complete without them.
 ADDED_AFTER_V0_3_0 = (
     ".github/skills/factory-session-handoff/SKILL.md",
     ".claude/skills/factory-session-handoff/SKILL.md",
+    ".github/agents/ux-designer.agent.md",
+    ".claude/agents/ux-designer.md",
+    ".github/skills/factory-ux-audit/SKILL.md",
+    ".github/skills/factory-ux-design/SKILL.md",
+    ".github/skills/factory-ux-guidelines/SKILL.md",
+    ".claude/skills/factory-ux-audit/SKILL.md",
+    ".claude/skills/factory-ux-design/SKILL.md",
+    ".claude/skills/factory-ux-guidelines/SKILL.md",
+    ".github/skills/factory-ux-review/SKILL.md",
+    ".claude/skills/factory-ux-review/SKILL.md",
 )
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -513,16 +534,10 @@ def _manifest_providers(files):
     legacy_copilot = set(LEGACY_COPILOT_FILES) - set(COMMON_MANAGED_FILES)
     for provider, group in PROVIDER_FILES.items():
         group_paths = set(group)
-        required = group_paths - set(ADDED_AFTER_V0_3_0)
-        if provider == "copilot":
-            has_legacy = legacy_copilot.issubset(paths)
-            has_current = required.issubset(paths)
-            has_new_only = bool((group_paths - legacy_copilot) & paths)
-            if has_current or (has_legacy and not has_new_only):
-                providers.append(provider)
-            elif (group_paths & paths) or has_legacy:
-                return (), f"{provider} Factory asset group is incomplete"
-        elif required.issubset(paths):
+        # Everything after the legacy Copilot set was added later, so any part of it may be absent
+        # while a refresh that could not finish (or kept an occupied path) is being resolved.
+        required = legacy_copilot if provider == "copilot" else group_paths - set(ADDED_AFTER_V0_3_0)
+        if required.issubset(paths):
             providers.append(provider)
         elif group_paths & paths:
             return (), f"{provider} Factory asset group is incomplete"
@@ -668,6 +683,17 @@ def check_install_manifest(root, runner):
         for problem in (_managed_file_problem(root, relative, files[relative]) for relative in sorted(files))
         if problem
     ]
+    # Findings that leave the installation unverified rather than broken, with their next steps.
+    unverified = []
+    # Older Copilot manifests are valid without this file, but Copilot still loads an unrecorded one.
+    if ("copilot" in providers and COPILOT_INSTRUCTIONS not in files
+            and os.path.lexists(root / COPILOT_INSTRUCTIONS)):
+        unverified.append((
+            f"{COPILOT_INSTRUCTIONS}: present but not recorded in the install manifest, "
+            "so it may be stale or not from Spec Factory",
+            f"inspect {COPILOT_INSTRUCTIONS}, move it elsewhere, then run specfactory refresh "
+            "to install the packaged version",
+        ))
     ignore_problem = None
     if not workspace_mode:
         code, error = _query_status(
@@ -680,34 +706,28 @@ def check_install_manifest(root, runner):
         elif code != 0:
             detail = error or f"git check-ignore exited with status {code}"
             ignore_problem = f"{PREFERENCES_PATH}: ignore state could not be verified ({detail})"
+    if ignore_problem:
+        unverified.append((ignore_problem, "re-run the installer to add the local exclude"))
 
     if problems:
         steps = [
             "restore the file from the Software Factory source, or move your edit elsewhere, "
             "then re-run the installer"
         ]
-        if ignore_problem:
-            steps.append("re-run the installer to add the local exclude")
         return CheckResult(
-            "install-manifest", FAIL, "; ".join(problems + ([ignore_problem] if ignore_problem else [])),
-            expected, "; ".join(steps),
+            "install-manifest", FAIL, "; ".join(problems + [finding for finding, _ in unverified]),
+            expected, "; ".join(steps + [step for _, step in unverified]),
         )
     provider_names = " and ".join(provider.title() for provider in providers)
     if revision == "mixed":
-        finding = (
-            f"Factory providers installed: {provider_names}; fingerprints match, but source revisions are mixed"
-        )
-        next_step = "inspect the mixed installation before assuming all files are current"
-        if ignore_problem:
-            finding += f"; {ignore_problem}"
-            next_step += "; re-run the installer to add the local exclude"
+        unverified.insert(0, (
+            f"Factory providers installed: {provider_names}; fingerprints match, but source revisions are mixed",
+            "inspect the mixed installation before assuming all files are current",
+        ))
+    if unverified:
         return CheckResult(
-            "install-manifest", NOT_VERIFIED, finding, expected, next_step,
-        )
-    if ignore_problem:
-        return CheckResult(
-            "install-manifest", NOT_VERIFIED, ignore_problem, expected,
-            "re-run the installer to add the local exclude",
+            "install-manifest", NOT_VERIFIED, "; ".join(finding for finding, _ in unverified), expected,
+            "; ".join(step for _, step in unverified),
         )
     return CheckResult(
         "install-manifest", PASS,

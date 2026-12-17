@@ -68,7 +68,7 @@ class RefreshInspectionTests(unittest.TestCase):
     def test_current_inventory_comes_from_bundled_installer(self):
         installer = bundle.load_script("install_factory")
         assets = installer._read_source_files("both")
-        claude_name = self.readiness.PROVIDER_FILES["claude"][0]
+        claude_name = ".claude/agents/engineer.md"
         self.put(self.name, assets[self.name])
         self.put(claude_name, assets[claude_name])
         self.record({
@@ -76,7 +76,10 @@ class RefreshInspectionTests(unittest.TestCase):
             claude_name: self.readiness.fingerprint(assets[claude_name]),
         })
         preview = refresh.inspect_current(self.root)
-        self.assertEqual({entry.path for entry in preview.entries}, {self.name, claude_name})
+        # Neither Factory Lead profile is recorded, so only missing common support files are offered.
+        common = set(self.readiness.COMMON_MANAGED_FILES)
+        self.assertEqual({entry.path for entry in preview.entries}, {self.name, claude_name} | common)
+        self.assertEqual({entry.path for entry in preview.entries if entry.classification == "new"}, common)
         entry = next(entry for entry in preview.entries if entry.path == self.name)
         self.assertTrue(entry.owned)
         self.assertEqual(entry.classification, "unchanged")
@@ -84,8 +87,79 @@ class RefreshInspectionTests(unittest.TestCase):
         (self.root / claude_name).unlink()
         self.record({self.name: self.readiness.fingerprint(assets[self.name])})
         preview = refresh.inspect_current(self.root)
-        self.assertEqual({entry.path for entry in preview.entries}, {self.name})
+        self.assertEqual({entry.path for entry in preview.entries}, {self.name} | common)
         self.assertFalse((self.root / claude_name).exists())
+
+    def seed_inventory(self, paths):
+        assets = bundle.load_script("install_factory")._read_source_files("both")
+        for path in paths:
+            self.put(path, assets[path])
+        self.record({path: self.readiness.fingerprint(assets[path]) for path in paths})
+
+    def new_paths(self):
+        preview = refresh.inspect_current(self.root)
+        self.assertIsNone(preview.manifest_problem)
+        return {entry.path for entry in preview.entries if entry.classification == "new"}
+
+    def test_new_files_are_offered_only_for_installed_providers(self):
+        r = self.readiness
+        added = set(r.ADDED_AFTER_V0_3_0)
+        copilot, claude, legacy = set(r.COPILOT_FILES), set(r.CLAUDE_FILES), set(r.LEGACY_COPILOT_FILES)
+        cases = {
+            "copilot": (copilot - added, added & copilot),
+            "claude": (claude - added, added & claude),
+            "both": ((copilot | claude) - added, added),
+            "legacy copilot": (legacy, copilot - legacy),
+        }
+        for name, (recorded, expected) in cases.items():
+            with self.subTest(installation=name):
+                for path in r.MANAGED_FILES:
+                    (self.root / path).unlink(missing_ok=True)
+                self.seed_inventory(recorded | set(r.COMMON_MANAGED_FILES))
+                self.assertEqual(self.new_paths(), expected)
+
+    def test_incomplete_provider_is_completed_and_does_not_hide_the_other(self):
+        r = self.readiness
+        groups = {"copilot": set(r.COPILOT_FILES), "claude": set(r.CLAUDE_FILES)}
+        for complete, incomplete in (("copilot", "claude"), ("claude", "copilot")):
+            with self.subTest(complete=complete):
+                for path in r.MANAGED_FILES:
+                    (self.root / path).unlink(missing_ok=True)
+                new = groups[complete] & set(r.ADDED_AFTER_V0_3_0)
+                recorded = (groups[complete] - new) | {refresh.LEAD_PROFILES[incomplete]}
+                self.seed_inventory(recorded | set(r.COMMON_MANAGED_FILES))
+                self.assertEqual(
+                    self.new_paths(), new | groups[incomplete] - {refresh.LEAD_PROFILES[incomplete]})
+
+    def test_stray_record_does_not_add_a_provider(self):
+        r = self.readiness
+        groups = {"copilot": set(r.COPILOT_FILES), "claude": set(r.CLAUDE_FILES)}
+        for installed, other in (("copilot", "claude"), ("claude", "copilot")):
+            for stray in groups[other] - {refresh.LEAD_PROFILES[other]}:
+                with self.subTest(stray=stray):
+                    for path in r.MANAGED_FILES:
+                        (self.root / path).unlink(missing_ok=True)
+                    new = groups[installed] & set(r.ADDED_AFTER_V0_3_0)
+                    self.seed_inventory((groups[installed] - new) | {stray, *r.COMMON_MANAGED_FILES})
+                    self.assertEqual(self.new_paths(), new)
+
+    def test_missing_common_file_does_not_hide_the_installed_provider(self):
+        r = self.readiness
+        missing = {r.COMMON_MANAGED_FILES[0], ".github/agents/ux-designer.agent.md"}
+        self.seed_inventory(set(r.COPILOT_FILES + r.COMMON_MANAGED_FILES) - missing)
+        self.assertEqual(self.new_paths(), missing)
+
+    def test_recorded_but_missing_file_is_still_offered(self):
+        self.seed_inventory(self.readiness.COPILOT_FILES + self.readiness.COMMON_MANAGED_FILES)
+        (self.root / self.name).unlink()
+        self.assertEqual(self.new_paths(), {self.name})
+
+    def test_invalid_manifest_never_allows_new_files_to_be_applied(self):
+        self.put(self.manifest, b"broken")
+        preview = refresh.inspect_current(self.root)
+        self.assertEqual(refresh.apply(self.root, preview, set(), emit=lambda text: None), 1)
+        files = [path for path in self.root.rglob("*") if path.is_file()]
+        self.assertEqual(files, [self.root / self.manifest])
 
     def test_new_and_obstructed_paths(self):
         self.assertEqual(self.inspect().entries[0].classification, "new")

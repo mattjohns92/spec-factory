@@ -772,7 +772,8 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         )
         never_a_limitation = (
             "a failing required check, an unresolved blocking finding, or a missing required "
-            "check, qa verdict, or code review verdict is never a limitation; report it as "
+            "check, qa verdict, code review verdict, or ux verdict (where ux applies and ux designer "
+            "is installed) is never a limitation; report it as "
         )
         readiness = {
             Path(".github/agents/factory-lead.agent.md"): (

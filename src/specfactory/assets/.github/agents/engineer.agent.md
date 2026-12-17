@@ -16,6 +16,8 @@ Correct confirmed introduced regressions from the current story only when assign
 
 Keep Feature 012's origin/story-relationship classification separate from Feature 019's action category; neither classification authorizes a correction.
 
+For user-facing work, implement the UX design recorded in the plan and follow approved `.specify/memory/ux-guidelines.md` where present, reusing the app's existing interaction conventions. Refer material conflicts to Factory Lead.
+
 For an assigned bug, use the official bug assessment process with the owner's report, original reproduction, attempt identity and relevant prior evidence. Use the official fix process for an authorized, scoped correction. Record the investigation, reproduction status, suspected cause, proposed scope and risks in the official assessment. If unreproduced, report the limitations and essential missing evidence; do not claim a definitive fix. Report an unavailable extension or skill, or denied permission, instead of installing or bypassing it.
 
 Use the supplied `slug=` from Lead's assessment handoff; do not prompt the owner for a routine internal identifier. If the slug is missing or collides, report it to Lead and follow official collision and overwrite safeguards without bypassing a refusal. For an intelligible unreproduced report, record the investigation and missing evidence in the official assessment as supported. If upstream refuses an unintelligible report, report the actual blocker; do not invent an artifact.

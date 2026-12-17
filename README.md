@@ -129,11 +129,13 @@ specfactory refresh --workspace
 
 Use `--workspace` only at a Gitless workspace root with at least two independent child Git
 repositories. `--target "C:\work\my-workspace"` selects another root, and `--dry-run` shows a
-read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1 install manifest to review managed files. Refresh considers only validated assets already
-recorded in that manifest: it does not add unrecorded files or select/install another provider. Use
-an explicit `specfactory init --provider ...` operation to add provider assets. It does not initialize
-Spec Kit or modify personal model preferences. This command is not available in the previously
-published v0.1.8 wheel.
+read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1
+install manifest to review managed files. Versions after v0.4.0 also list files that are new in the
+package as `new` and add them with the same confirmation, but only for providers whose
+Factory Lead profile is recorded in that manifest; v0.4.0 and earlier update recorded files only.
+Refresh never adds another provider: use an explicit `specfactory init --provider ...` operation for
+that. It does not initialize Spec Kit or modify personal model preferences. This command is not
+available in the previously published v0.1.8 wheel.
 
 The preview identifies unchanged, outdated, customized, and blocked or unknown destinations.
 Customized files default to keep; enter multiple exact paths separated by commas to select them
@@ -218,7 +220,59 @@ A handoff is supporting context, not approval: the Spec Kit artifacts and curren
 
 You can also give the file to a reviewer who has no repository access. Redaction depends on the agent following instructions, so skim the file before sharing it externally. Installation and readiness checks confirm file distribution, not live skill discovery or behavior, so verify those in your own Copilot or Claude Code runtime.
 
-This skill needs v0.4.0 or later; v0.3.0 installations stay valid without it. To add it, run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed; refresh alone does not add files. For a Gitless workspace, pass `--workspace` to both commands and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
+This skill needs v0.4.0 or later; v0.3.0 installations stay valid without it. With a version after v0.4.0, `specfactory refresh` adds it. With v0.4.0 itself, refresh does not add files: run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed. For a Gitless workspace, pass `--workspace` to each command and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
+
+### UX Design and Review
+
+In versions after v0.4.0, Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval. Once the story is built, a fresh UX Designer context attempts user goals in the running app before reading the design or code. Open critical or major findings block acceptance unless you waive them. Backend-only work gets neither.
+
+To add the UX Designer to an existing installation, run `specfactory refresh` from a version after v0.4.0; v0.4.0 and earlier do not include it. This is an AI walkthrough, not feedback from your users, and its behavior varies between runs.
+
+#### Project UX Guidelines
+
+Ask Factory Lead in ordinary language, for example "Create UX guidelines for this app." For an existing app, Factory Lead has it inspected first and shows which patterns to keep, which are inconsistent, and which are harmful. For a new project, the draft comes from your existing documents. Either way you are asked only what the evidence leaves open. The draft stays in the conversation until you approve it; Factory Lead then writes `.specify/memory/ux-guidelines.md`.
+
+To change a rule, ask for the change. You see the exact wording before and after, the reason, any conflicts, and the affected features, and nothing changes until you approve. Approved guidelines rank below the project constitution and apply to later user-facing work. Creating or amending them changes no application code; resulting fixes are listed for you to request separately.
+
+The file belongs to your project: `specfactory init` and `specfactory refresh` never create, change, or track it. Guidelines are optional, and without them general usability principles apply. Existing installations get this skill in the same way as the UX Designer.
+
+#### Usability Audits
+
+Ask Factory Lead for an audit at any time, for example "Audit the usability of this app" or "Audit how people correct an order." A fresh UX Designer context attempts your users' goals in the running app, and you get a backlog in priority order. It groups problems by cause, keeps wider causes apart from isolated defects, gives evidence and severity for each item, and says what was not covered.
+
+An audit runs only when you ask, changes nothing, and does not block any story by itself. Factory Lead saves the backlog only if you ask. To act on an item, ask for it; it then follows the usual approvals. Existing installations get this skill in the same way as the UX Designer.
+
+#### Browser Tools
+
+A rendered review or audit needs browser tools, which Spec Factory does not install or configure. Without them it is labeled limited and the rendered experience is reported as unverified. To enable them, install Node.js 20 or newer and configure [Playwright MCP](https://github.com/microsoft/playwright-mcp) yourself under the server name `playwright`. Replace `<version you reviewed>` with an exact version number that you have checked, not `latest`, so the code you run does not change unnoticed. On Windows, if `npx` does not start directly, set `"command": "cmd"` and put `"/c", "npx"` first in `args`.
+
+Claude Code, in `.mcp.json` at the project root:
+
+```json
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@<version you reviewed>", "--isolated", "--headless"]
+    }
+  }
+}
+```
+
+GitHub Copilot in VS Code, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["@playwright/mcp@<version you reviewed>", "--isolated", "--headless"]
+    }
+  }
+}
+```
+
+`--isolated` keeps the browser profile in memory, and `--headless` runs without a window. Playwright MCP can save screenshots and snapshots to disk; `--output-dir` can point it at a folder outside the repository. Use local apps, test accounts, and test data only. Playwright MCP's origin allow-list is not a security boundary. Copilot tool names and behavior have not been verified in a live session.
 
 ### Optional Model Configuration
 
@@ -232,7 +286,7 @@ python scripts/specialist_models.py set-override <role> <model-id>
 python scripts/specialist_models.py resolve <role>
 ```
 
-Roles are `architect`, `engineer`, `qa-engineer`, and `code-reviewer`. Overrides take precedence over the shared model. `python scripts/specialist_models.py report` optionally summarizes available runtime events; missing values remain unknown. Runtime-reported tokens are not necessarily billable usage, and recorded permission events do not prove that a visible prompt appeared or that isolation was enforced.
+Roles are `architect`, `engineer`, `qa-engineer`, `code-reviewer`, and, in versions after v0.4.0, `ux-designer`. Existing preference files stay valid: `ux-designer` uses the `balanced` tier in the `budget` and `balanced` presets and `quality` in `quality-first`. Overrides take precedence over the shared model. `python scripts/specialist_models.py report` optionally summarizes available runtime events; missing values remain unknown. Runtime-reported tokens are not necessarily billable usage, and recorded permission events do not prove that a visible prompt appeared or that isolation was enforced.
 
 ## Development
 

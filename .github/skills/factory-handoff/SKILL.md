@@ -5,7 +5,7 @@ description: Defines concise specialist assignments and honest result handoffs f
 
 # Factory Handoff
 
-Select specialists appropriate to the approved work, not a ceremonial fixed team. Give each assignment a bounded objective, relevant requirements and paths, scope and permission limits, expected deliverable, and completion condition. Preserve existing work and do not delegate unapproved implementation. A specialist result is an internal step, not an owner checkpoint: act on it and dispatch the next required step.
+Select specialists appropriate to the approved work, not a ceremonial fixed team. Give each assignment a bounded objective, relevant requirements and paths, scope and permission limits, expected deliverable, and completion condition. The independent UX review and the usability audit are the exceptions: give each only the inputs that `factory-ux-review` or `factory-ux-audit` lists, not requirements, design, or source paths. Preserve existing work and do not delegate unapproved implementation. A specialist result is an internal step, not an owner checkpoint: act on it and dispatch the next required step.
 
 For a story refinement requested before acceptance, state the owner's adjustment as given, Lead's classification (minor refinement or story amendment) with its cumulative-impact reason, any amended criteria and artifacts, the affected paths, and the targeted checks; limit QA and review to the affected behavior and its regression risk.
 

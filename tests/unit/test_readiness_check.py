@@ -132,6 +132,13 @@ class ReadinessCheckTests(unittest.TestCase):
             ".github/skills/factory-session-handoff/SKILL.md",
             "---\nname: factory-session-handoff\ndescription: Session handoffs.\n---\nBody\n",
         )
+        for name in (
+            "factory-ux-audit", "factory-ux-design", "factory-ux-guidelines", "factory-ux-review",
+        ):
+            self.write(
+                f".github/skills/{name}/SKILL.md",
+                f"---\nname: {name}\ndescription: UX.\n---\nBody\n",
+            )
         self.write(
             ".github/hooks/factory-policy.json",
             json.dumps(
@@ -862,16 +869,16 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 23)
+        self.assertEqual(len(readiness.MANAGED_FILES), 33)
 
-    def v0_3_0_files(self, *providers):
-        """Manifest records shaped like v0.3.0: everything except the session handoff skill."""
+    def older_files(self, providers, absent):
+        """Manifest records of an older release, which did not ship the paths matching `absent`."""
         files = {}
         for relative in readiness.COMMON_MANAGED_FILES + tuple(
             path for provider in providers for path in readiness.PROVIDER_FILES[provider]
         ):
             path = self.root / relative
-            if "factory-session-handoff" in relative:
+            if any(part in relative for part in absent):
                 path.unlink(missing_ok=True)
                 continue
             if not path.exists():
@@ -880,31 +887,78 @@ class InstalledModeTests(unittest.TestCase):
             files[relative] = readiness.fingerprint(path.read_bytes())
         return files
 
-    def test_v0_3_0_manifest_is_complete_for_every_provider_selection(self):
-        for providers in (("copilot",), ("claude",), ("copilot", "claude")):
-            with self.subTest(providers=providers):
-                files = self.v0_3_0_files(*providers)
-                self.write_manifest({"version": 1, "source_revision": "v0.3.0", "files": files})
-                self.assertEqual(readiness._manifest_providers(files), (providers, None))
-                self.assertEqual(readiness.installed_factory_providers(self.root), providers)
-                manifest = readiness.check_install_manifest(self.root, self.runner)
-                self.assertEqual(manifest.status, readiness.PASS, manifest.finding)
-                profiles = readiness.check_profiles(self.root)
-                self.assertEqual(profiles.status, readiness.PASS, profiles.finding)
+    OLDER_RELEASES = {"v0.4.0": ("ux-",), "v0.3.0": ("ux-", "factory-session-handoff")}
 
-    def test_v0_3_0_manifest_missing_any_other_provider_file_is_incomplete(self):
-        for provider in ("copilot", "claude"):
-            files = self.v0_3_0_files(provider)
-            for relative in set(files) - set(readiness.COMMON_MANAGED_FILES):
-                # Without this file alone, a Copilot manifest is the supported older inventory.
-                if relative == ".github/instructions/software-factory.instructions.md":
-                    continue
-                with self.subTest(missing=relative):
-                    remaining = {path: value for path, value in files.items() if path != relative}
-                    self.assertEqual(
-                        readiness._manifest_providers(remaining),
-                        ((), f"{provider} Factory asset group is incomplete"),
-                    )
+    def test_older_manifests_are_complete_for_every_provider_selection(self):
+        for release, absent in self.OLDER_RELEASES.items():
+            for providers in (("copilot",), ("claude",), ("copilot", "claude")):
+                with self.subTest(release=release, providers=providers):
+                    files = self.older_files(providers, absent)
+                    self.write_manifest({"version": 1, "source_revision": release, "files": files})
+                    self.assertEqual(readiness._manifest_providers(files), (providers, None))
+                    self.assertEqual(readiness.installed_factory_providers(self.root), providers)
+                    manifest = readiness.check_install_manifest(self.root, self.runner)
+                    self.assertEqual(manifest.status, readiness.PASS, manifest.finding)
+                    profiles = readiness.check_profiles(self.root)
+                    self.assertEqual(profiles.status, readiness.PASS, profiles.finding)
+
+    def test_older_manifest_missing_any_other_provider_file_is_incomplete(self):
+        for release, absent in self.OLDER_RELEASES.items():
+            for provider in ("copilot", "claude"):
+                files = self.older_files((provider,), absent)
+                for relative in set(files) - set(readiness.COMMON_MANAGED_FILES):
+                    # Files that the first Copilot inventory did not ship may be absent.
+                    if relative not in readiness.LEGACY_COPILOT_FILES and (
+                        provider == "copilot" or relative in readiness.ADDED_AFTER_V0_3_0
+                    ):
+                        continue
+                    with self.subTest(release=release, missing=relative):
+                        remaining = {path: value for path, value in files.items() if path != relative}
+                        self.assertEqual(
+                            readiness._manifest_providers(remaining),
+                            ((), f"{provider} Factory asset group is incomplete"),
+                        )
+
+    def test_legacy_copilot_manifest_resolves_with_only_some_newer_files(self):
+        legacy = dict.fromkeys(readiness.LEGACY_COPILOT_FILES, "sha256:" + "0" * 64)
+        newer = [path for path in readiness.COPILOT_FILES if path not in legacy]
+        for extra in ([], *([path] for path in newer), newer):
+            with self.subTest(extra=extra):
+                files = {**legacy, **dict.fromkeys(extra, "sha256:" + "0" * 64)}
+                self.assertEqual(readiness._manifest_providers(files), (("copilot",), None))
+
+    def test_recorded_ux_profile_must_still_exist(self):
+        profile = ".github/agents/ux-designer.agent.md"
+        (self.root / profile).unlink()
+        result = self.results()["install-manifest"]
+        self.assertEqual(result.status, readiness.FAIL)
+        self.assertIn(profile, result.finding)
+
+    def test_unrecorded_instructions_are_not_verified(self):
+        instructions = readiness.COPILOT_INSTRUCTIONS
+        self.write(instructions, '---\napplyTo: "**"\n---\n')
+        files = self.manifest_files()
+        files.pop(instructions)
+        self.write_manifest({"version": 1, "source_revision": "v0.4.0", "files": files})
+        results = self.results()
+        self.assertEqual(results["install-manifest"].status, readiness.NOT_VERIFIED)
+        self.assertIn(f"{instructions}: present but not recorded", results["install-manifest"].finding)
+        self.assertEqual(results["specialist-profiles"].status, readiness.FAIL)
+        self.assertIn(
+            f"{instructions}: shared Factory policy is missing", results["specialist-profiles"].finding
+        )
+
+        # A stale copy that still contains the policy is reported by the manifest check alone.
+        self.write(instructions, '---\napplyTo: "**"\n---\nShared Software Factory Policy\nstale\n')
+        results = self.results()
+        self.assertEqual(results["specialist-profiles"].status, readiness.PASS)
+        self.assertEqual(results["install-manifest"].status, readiness.NOT_VERIFIED)
+        self.assertIn(instructions, results["install-manifest"].finding)
+        self.assertIn("specfactory refresh", results["install-manifest"].next_step)
+
+        # An older installation that never had the file keeps a valid manifest.
+        (self.root / instructions).unlink()
+        self.assertEqual(self.results()["install-manifest"].status, readiness.PASS)
 
     def test_recorded_session_handoff_skill_must_still_exist_unmodified(self):
         skill = ".github/skills/factory-session-handoff/SKILL.md"
