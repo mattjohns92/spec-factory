@@ -34,6 +34,31 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.6.0 Release Notes
+
+- Adds execution analytics (Feature 025) for Copilot and Claude Code. Factory Lead records dispatches, returns and rework cycles, and writes `execution-report.md` at story readiness without being asked. Unmeasured values are reported as unknown, never estimated.
+- Engineer and QA run checks through `scripts/factory_events.py run`, which records timing and passes the exit status through. Which checks are required is unchanged.
+- Adds `.github/hooks/factory-analytics.json` for Copilot, limited to session and subagent start and stop, and a documented opt-in snippet for Claude Code. Recording never blocks delivery.
+- Adds a `summary` command across stories, and lets Factory Retro cite these records as evidence.
+- Gives the Claude Code Factory Lead the story records that the Copilot one already had.
+- Built from a clean LF checkout. v0.5.0 was built with mostly CRLF files, so refresh lists every managed file as outdated once. Customized files are still kept, without the new instructions.
+- Inline-code removal from recorded commands is best-effort. VS Code Copilot Chat, PowerShell 7 and interactive Claude Code hooks are unverified.
+
+### Candidate Verification
+
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 941 tests, 7 skipped, exit 0, on a clean checkout.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check e061a57 HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- Candidate wheel and sdist have 48 and 49 files, contain no tests, specs, release notes or local paths, and all 38 bundled assets are byte-identical to their source files, with the bundle marker `specfactory-0.6.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Installed the published v0.5.0 wheel in disposable Spec Kit projects for Copilot, Claude and both, then ran one confirmed v0.6.0 `refresh`. The managed files matched a fresh v0.6.0 install in each case, the constitution and `.claude/settings.json` were unchanged, and readiness exited 0.
+- With two customized Claude profiles, one adding a `model` setting, refresh kept both and updated the rest.
+- SHA-256 wheel: `704e22558792bc9ea2b703a1a6ddebcb9fe5fee63823d465e9d4bad420c41886`.
+- SHA-256 sdist: `08cb1e46ddc2ccdc5a32dbce3995c6cacc634de261ab03a56c28518b9af94727`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 025 QA and Code Review — **PASS** for all three stories after corrections, with no blocking findings. All three stories were explicitly accepted by the owner, with the unverified behavior disclosed. A report from a real application story is still outstanding.
+
 ## v0.5.0 Release Notes
 
 - Adds a UX Designer specialist (Feature 024) for Copilot and Claude Code. Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval, and a fresh context attempts user goals in the running app before reading the design or code. Backend-only work gets neither.
