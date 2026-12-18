@@ -56,6 +56,7 @@ COMMON_MANAGED_FILES = (
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_events.py",
 )
 COPILOT_FILES = (
     ".github/agents/factory-lead.agent.md",
@@ -73,6 +74,7 @@ COPILOT_FILES = (
     ".github/skills/factory-ux-design/SKILL.md",
     ".github/skills/factory-ux-guidelines/SKILL.md",
     ".github/skills/factory-ux-review/SKILL.md",
+    ".github/hooks/factory-analytics.json",
 )
 CLAUDE_FILES = (
     ".claude/agents/factory-lead.md",
@@ -110,6 +112,8 @@ ADDED_AFTER_V0_3_0 = (
     ".claude/skills/factory-ux-guidelines/SKILL.md",
     ".github/skills/factory-ux-review/SKILL.md",
     ".claude/skills/factory-ux-review/SKILL.md",
+    "scripts/factory_events.py",
+    ".github/hooks/factory-analytics.json",
 )
 _FINGERPRINT_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -528,7 +532,7 @@ def check_speckit(root, runner, specify_executable, require_pointer=True, provid
 
 def _manifest_providers(files):
     paths = set(files)
-    if not set(COMMON_MANAGED_FILES).issubset(paths):
+    if not (set(COMMON_MANAGED_FILES) - set(ADDED_AFTER_V0_3_0)).issubset(paths):
         return (), "shared Factory support files are incomplete"
     providers = []
     legacy_copilot = set(LEGACY_COPILOT_FILES) - set(COMMON_MANAGED_FILES)
@@ -743,6 +747,22 @@ _SCRIPT_EXTENSIONS = r"(?:ps1|sh|py|cmd|bat)"
 _QUOTED_SCRIPT = re.compile(r"""(["'])([^"'\r\n]+?\.""" + _SCRIPT_EXTENSIONS + r""")\1""", re.IGNORECASE)
 _SCRIPT_PATTERN = re.compile(r"[\w./\\-]+\." + _SCRIPT_EXTENSIONS, re.IGNORECASE)
 _HOOK_COMMAND_KEYS = ("powershell", "bash", "command", "windows", "linux", "osx")
+# The Factory's own analytics hook only logs lifecycle events through the event recorder, always
+# exits 0 and cannot deny a tool call, so it is validated but is not a permission hook to verify.
+ANALYTICS_HOOK = ".github/hooks/factory-analytics.json"
+ANALYTICS_HOOK_EVENTS = ("sessionStart", "sessionEnd", "subagentStart", "subagentStop")
+# The exact entries shipped in ANALYTICS_HOOK (a test keeps them equal to the bundled asset). Only an
+# entry equal to its shipped entry is exempt; any other entry in that file is declared and verified.
+ANALYTICS_HOOK_ENTRIES = {
+    event: {
+        "type": "command",
+        "bash": f"python scripts/factory_events.py hook copilot {event} || true",
+        "powershell": f"try {{ python scripts/factory_events.py hook copilot {event} }} catch {{}}; exit 0",
+        "cwd": ".",
+        "timeoutSec": 10,
+    }
+    for event in ANALYTICS_HOOK_EVENTS
+}
 
 
 def _script_reference(command):
@@ -754,7 +774,7 @@ def _script_reference(command):
 
 
 def _hook_defects(root):
-    """Return (declared, defects, script_texts, notes)."""
+    """Return (declared, defects, script_texts, notes); the Factory analytics hook is not "declared"."""
     hook_dir = root / ".github" / "hooks"
     try:
         files = sorted(hook_dir.glob("*.json")) if hook_dir.is_dir() else []
@@ -777,11 +797,13 @@ def _hook_defects(root):
             if not isinstance(entries, list):
                 defects.append(f"{relative}: hooks.{event} must be a list")
                 continue
-            declared = declared or bool(entries)
             for entry in entries:
                 if not isinstance(entry, dict):
                     defects.append(f"{relative}: hooks.{event} entry must be an object")
+                    declared = True
                     continue
+                analytics = relative == ANALYTICS_HOOK and entry == ANALYTICS_HOOK_ENTRIES.get(event)
+                declared = declared or not analytics
                 cwd = entry.get("cwd") if isinstance(entry.get("cwd"), str) else "."
                 cwd_path = root / cwd.replace("\\", "/")
                 cwd_inside = _inside(root, cwd_path)
@@ -833,7 +855,10 @@ def check_hooks(root, environment):
             "fix the hook declaration or restore the script",
         )
     if not declared:
-        return CheckResult("interactive-hooks", PASS, "no repository hooks declared")
+        finding = "no repository hooks declared"
+        if _is_file(root / ANALYTICS_HOOK):
+            finding += f" other than the log-only Factory analytics hook ({ANALYTICS_HOOK})"
+        return CheckResult("interactive-hooks", PASS, finding)
     settings = root / ".github" / "copilot" / "settings.local.json"
     if _is_file(settings):
         try:

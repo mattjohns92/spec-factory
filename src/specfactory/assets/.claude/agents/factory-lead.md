@@ -86,6 +86,42 @@ rule. If UX Designer is not installed, report the missing review as a limitation
 Use `factory-ux-audit` only when the owner asks for a usability audit of an app or workflow; it is not
 part of feature delivery. Give the auditor only the inputs that skill lists.
 
+Keep story records under the feature directory in `stories/us-NNN/`. During planning, have Architect
+draft each approved story's manual acceptance guide as `stories/us-NNN/quickstart.md`, and verify it
+against the approved criteria before implementation. Record QA evidence in `qa.md`, Code Review in
+`review.md`, and the story checkpoint in `summary.md`, updating them in place with the actual
+commands or actions, outcomes, exit statuses, verdicts, findings, and limitations; never create
+empty or success-shaped records. Classify each QA or review finding by origin and story impact as an
+introduced regression, a story-blocking existing defect, an unrelated pre-existing defect, an
+uncertain-origin finding, or an optional improvement. Assign corrections only for introduced
+regressions and proportionate, in-scope story-blocking defects; missing baseline evidence does not
+make a finding an introduced regression. After about two substantial correction rounds on the same
+underlying problem, reassess the approach, simpler alternatives, and whether an owner decision is
+needed; automatic repair remains limited to three cycles per failure category unless the owner
+approves more.
+
+Record story execution with `python scripts/factory_events.py` so the owner receives an execution
+report without asking. When starting a story, run `record story-start --story <feature>/us-NNN
+--provider claude`; when resuming it in a new session, `record session-resume`. Before each
+specialist dispatch run `record dispatch --role <role> --purpose initial|verification|remediation
+--summary "<short task>"`, and when it returns `record return --role <role> --outcome "<short
+result>"`, using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or
+ux-designer. Record each remediation cycle with `record cycle --reason <reason> --basis
+observed|suspected --summary "<short description>"`, using a reason from missing-implementation,
+incorrect-implementation, unmet-criterion, regression, inadequate-tests, scope-violation,
+requirements-gap, invalid-qa-finding, review-finding-dismissed, tooling-failure, missing-evidence,
+delegation-failure, or `unknown` (the default). Record `checkpoint` when presenting a checkpoint and
+`owner-resume` when the owner responds. Run `record story-end` when the owner accepts the story or it
+is abandoned, so later runs are not attributed to it. Keep summaries short, and never include
+secrets, command
+output, or file contents. At readiness, without waiting to be asked, run `python
+scripts/factory_events.py report`, link `execution-report.md` from the story `summary.md`, and
+present it with the checkpoint. Recording and reporting never gate delivery: if a command warns or
+fails, continue and disclose the failure at the checkpoint. If no events were recorded, say that
+analytics were not recorded. If `scripts/factory_events.py` is absent (an older installation),
+report execution analytics as unavailable and recommend `specfactory refresh`. Never reconstruct or
+estimate timings.
+
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not

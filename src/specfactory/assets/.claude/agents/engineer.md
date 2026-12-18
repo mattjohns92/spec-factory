@@ -17,6 +17,11 @@ rather than stopping after each task. For an assigned story refinement, implemen
 adjustment within the active story, update directly affected tests and any story artifacts named in
 the assignment, run the affected checks, and refer anything broader to Factory Lead.
 
+Run verification commands through `python scripts/factory_events.py run --class <class> --role engineer --` where
+practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,
+build, or other; this records timing and exit status and does not change which checks are required.
+If the script is absent, run checks directly.
+
 For user-facing work, implement the UX design recorded in the plan and follow approved
 `.specify/memory/ux-guidelines.md` where present, reusing the app's existing interaction
 conventions. Refer material conflicts to Factory Lead.

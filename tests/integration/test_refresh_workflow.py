@@ -237,6 +237,38 @@ class RefreshWorkflow(unittest.TestCase):
         self.assertNotIn(occupied, recorded)
         self.assertTrue((new - {occupied}).issubset(recorded))
 
+    def test_refresh_adds_the_analytics_hook_without_touching_user_hooks_or_settings(self):
+        hook = ".github/hooks/factory-analytics.json"
+        user_files = {
+            ".github/hooks/my-hooks.json": b'{"version": 1, "hooks": {"sessionStart": []}}\n',
+            ".claude/settings.json": b'{"hooks": {"SubagentStart": [{"hooks": []}]}}\n',
+            ".claude/settings.local.json": b'{"permissions": {"allow": []}}\n',
+        }
+        for occupied in (False, True):
+            with self.subTest(existing_user_hook_file=occupied):
+                for name in (".github", ".claude", ".factory", "scripts"):
+                    shutil.rmtree(self.root / name, ignore_errors=True)
+                _, new = self.seed_older("copilot", ("factory-analytics",))
+                self.assertEqual(new, {hook})
+                for path, data in user_files.items():
+                    self.put(path, data)
+                if occupied:
+                    self.put(hook, b"my analytics hook\n")
+                code, output, _ = self.run_refresh("y")
+                recorded = json.loads((self.root / self.manifest).read_text())["files"]
+                if occupied:
+                    self.assertEqual(code, cli.EXIT_INCOMPLETE, output)
+                    self.assertIn(f"[unknown] {hook}", output)
+                    self.assertEqual((self.root / hook).read_bytes(), b"my analytics hook\n")
+                    self.assertNotIn(hook, recorded)
+                else:
+                    self.assertEqual(code, 0, output)
+                    self.assertEqual((self.root / hook).read_bytes(), self.assets[hook])
+                    self.assertIn(hook, recorded)
+                for path, data in user_files.items():
+                    self.assertEqual((self.root / path).read_bytes(), data, path)
+                    self.assertNotIn(path, recorded)
+
     def test_failed_new_file_is_offered_again(self):
         _, new = self.seed_older("copilot")
         failed = sorted(new)[0]

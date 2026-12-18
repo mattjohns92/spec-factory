@@ -90,6 +90,36 @@ class RefreshInspectionTests(unittest.TestCase):
         self.assertEqual({entry.path for entry in preview.entries}, {self.name} | common)
         self.assertFalse((self.root / claude_name).exists())
 
+    def test_older_install_without_the_event_recorder_is_offered_it(self):
+        r = self.readiness
+        for provider, group in (("copilot", r.COPILOT_FILES), ("claude", r.CLAUDE_FILES)):
+            with self.subTest(provider=provider):
+                for path in r.MANAGED_FILES:
+                    (self.root / path).unlink(missing_ok=True)
+                common = set(r.COMMON_MANAGED_FILES) - {"scripts/factory_events.py"}
+                self.seed_inventory(set(group) | common)
+                self.assertEqual(self.new_paths(), {"scripts/factory_events.py"})
+
+    def test_older_copilot_install_is_offered_the_analytics_hook_and_claude_is_not(self):
+        r = self.readiness
+        hook = ".github/hooks/factory-analytics.json"
+        for provider, group, expected in (("copilot", r.COPILOT_FILES, {hook}), ("claude", r.CLAUDE_FILES, set())):
+            with self.subTest(provider=provider):
+                for path in r.MANAGED_FILES:
+                    (self.root / path).unlink(missing_ok=True)
+                self.seed_inventory((set(group) - {hook}) | set(r.COMMON_MANAGED_FILES))
+                self.assertEqual(self.new_paths(), expected)
+
+    def test_existing_user_analytics_hook_file_is_never_claimed(self):
+        r = self.readiness
+        hook = ".github/hooks/factory-analytics.json"
+        self.seed_inventory((set(r.COPILOT_FILES) - {hook}) | set(r.COMMON_MANAGED_FILES))
+        self.put(hook, b'{"version": 1, "hooks": {}}\n')
+        preview = refresh.inspect_current(self.root)
+        entry = next(entry for entry in preview.entries if entry.path == hook)
+        self.assertFalse(entry.owned)
+        self.assertEqual(entry.classification, "unknown")
+
     def seed_inventory(self, paths):
         assets = bundle.load_script("install_factory")._read_source_files("both")
         for path in paths:
@@ -108,7 +138,7 @@ class RefreshInspectionTests(unittest.TestCase):
         cases = {
             "copilot": (copilot - added, added & copilot),
             "claude": (claude - added, added & claude),
-            "both": ((copilot | claude) - added, added),
+            "both": ((copilot | claude) - added, added & (copilot | claude)),
             "legacy copilot": (legacy, copilot - legacy),
         }
         for name, (recorded, expected) in cases.items():

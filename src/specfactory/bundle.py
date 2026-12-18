@@ -23,6 +23,7 @@ BUNDLED_ASSETS = (
     ".github/skills/factory-ux-design/SKILL.md",
     ".github/skills/factory-ux-guidelines/SKILL.md",
     ".github/skills/factory-ux-review/SKILL.md",
+    ".github/hooks/factory-analytics.json",
     ".claude/agents/factory-lead.md",
     ".claude/agents/architect.md",
     ".claude/agents/engineer.md",
@@ -43,6 +44,7 @@ BUNDLED_ASSETS = (
     "scripts/check_factory_readiness.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/specialist_models.py",
+    "scripts/factory_events.py",
 )
 
 _modules = {}

@@ -54,6 +54,13 @@ Status compares the observation with the instructions shipped in v0.1.2: **Exist
 - Second real exercise (vehicle odometer feature) showed that instruction-only gates were not followed (F001 fallback after unresolved model, F002 tasks marked complete without evidence, F003 no QA or review, F004 approvals not scoped, F005 phrase tests prove text, not behaviour). The v0.1.5 candidate added a controller and hooks; the v0.1.8 candidate no longer installs them. See [Workflow and permissions](README.md#workflow-and-permissions) for the current approach and [v0.1.7 Workflow Notes](RELEASING.md#v017-workflow-notes) for the earlier controls.
 - Out of scope: runtime enforcement (hooks, policy engines, sandboxing), covered by the deferred execution-policy item above; and removing Lead's `edit` tool, which is an owner decision.
 
+## Recommendations from Feature 025 (Execution Analytics)
+
+Proposals only; each requires separate owner approval before implementation.
+
+- **Distribute the delivery-policy summary.** The risk-tier definitions, the three-repair-cycle limit, and the rule to run QA and Code Review once a story is coherent exist only in this repository's constitution (IV.2, IV.5, IV.7), so they do not reach installed applications. Recommend summarising them in `factory-source/shared/factory-policy.md`, which is generated for both providers. Source: Feature 025 plan, Investigation Findings, "Policy reach" (`specs/025-execution-analytics/plan.md`); deferred there under Decision 3 because it is a governance change.
+- **Installer next steps for Claude-only installs.** During the Feature 025 live runs, the installer's "Next steps" told a Claude-only install to select Factory Lead in Copilot Chat. The cause has not been investigated (the `--provider claude` branch of `vscode_guidance` in `src/specfactory/cli.py` does not print that line, so the install path that produced it needs checking).
+
 ## Ordering and Gates
 
 1. Complete and review the owner-approved interactive first increment, including actual tests, review findings, and disclosed evidence limitations.

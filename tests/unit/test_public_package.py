@@ -107,6 +107,7 @@ class BundledAssetTests(unittest.TestCase):
             scripts,
             [
                 "scripts/check_factory_readiness.py",
+                "scripts/factory_events.py",
                 "scripts/install_factory.py",
                 "scripts/specialist_models.py",
                 "scripts/upgrade_factory.py",
@@ -135,6 +136,7 @@ class BundledAssetTests(unittest.TestCase):
                 ".github/agents/factory-lead.agent.md",
                 ".github/agents/qa-engineer.agent.md",
                 ".github/agents/ux-designer.agent.md",
+                ".github/hooks/factory-analytics.json",
                 ".github/instructions/software-factory.instructions.md",
                 ".github/skills/factory-handoff/SKILL.md",
                 ".github/skills/factory-retro/SKILL.md",

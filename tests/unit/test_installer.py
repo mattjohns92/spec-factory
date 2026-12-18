@@ -764,6 +764,48 @@ class ProviderInstallTests(InstallerTestCase):
                 self.assertEqual(document["files"], complete)
 
 
+class AnalyticsHookInstallTests(InstallerTestCase):
+    """Feature 025 US-002: the Copilot analytics hook is an ordinary whole-file managed asset."""
+
+    HOOK = ".github/hooks/factory-analytics.json"
+    USER_FILES = {
+        ".github/hooks/my-hooks.json": b'{"version": 1, "hooks": {"sessionStart": []}}\n',
+        ".claude/settings.json": b'{"hooks": {"SubagentStart": [{"hooks": []}]}}\n',
+        ".claude/settings.local.json": b'{"permissions": {"allow": []}}\r\n',
+    }
+
+    def test_copilot_install_adds_the_hook_and_leaves_user_hooks_and_settings_byte_identical(self):
+        for path, data in self.USER_FILES.items():
+            self.write_target(path, data)
+        code, output = self.run_install(self.target, "--provider", "both")
+        self.assertEqual(code, 0, output)
+        self.assertEqual((self.target / self.HOOK).read_bytes(), self.source_bytes(self.HOOK))
+        recorded = json.loads((self.target / MANIFEST).read_text(encoding="utf-8"))["files"]
+        self.assertIn(self.HOOK, recorded)
+        for path, data in self.USER_FILES.items():
+            self.assertEqual((self.target / path).read_bytes(), data, path)
+            self.assertNotIn(path, recorded)
+
+    def test_claude_install_ships_no_hook_file_and_no_settings_file(self):
+        self.runner.integration = {
+            **INTEGRATION_OK, "default_integration": "claude", "installed_integrations": ["claude"],
+        }
+        code, output = self.run_install(self.target, "--provider", "claude")
+        self.assertEqual(code, 0, output)
+        for path in (self.HOOK, ".claude/settings.json", ".claude/settings.local.json"):
+            self.assertFalse((self.target / path).exists(), path)
+
+    def test_existing_hook_file_with_different_content_is_a_conflict_and_nothing_is_written(self):
+        path = self.write_target(self.HOOK, b'{"version": 1, "hooks": {}}\n')
+        before = self.tree_hash(self.target)
+        code, output = self.run_install(self.target, "--provider", "copilot")
+        self.assertEqual(code, 1, output)
+        self.assertIn(f"[conflict]  {self.HOOK}: different content", output)
+        self.assertIn("Nothing was written.", output)
+        self.assertEqual(path.read_bytes(), b'{"version": 1, "hooks": {}}\n')
+        self.assertEqual(self.tree_hash(self.target), before)
+
+
 class ExcludeTests(InstallerTestCase):
     def seed_exclude(self, data):
         self.exclude.parent.mkdir(parents=True, exist_ok=True)

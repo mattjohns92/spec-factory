@@ -62,6 +62,7 @@ ASSET_FILES = (
     ".github/agents/factory-lead.agent.md",
     ".github/agents/qa-engineer.agent.md",
     ".github/agents/ux-designer.agent.md",
+    ".github/hooks/factory-analytics.json",
     ".github/instructions/software-factory.instructions.md",
     ".github/skills/factory-handoff/SKILL.md",
     ".github/skills/requirements-discovery/SKILL.md",
@@ -72,6 +73,7 @@ ASSET_FILES = (
     ".github/skills/factory-ux-guidelines/SKILL.md",
     ".github/skills/factory-ux-review/SKILL.md",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_events.py",
     "scripts/install_factory.py",
     "scripts/specialist_models.py",
     "scripts/upgrade_factory.py",
@@ -111,9 +113,11 @@ MANAGED = (
     ".github/skills/factory-ux-design/SKILL.md",
     ".github/skills/factory-ux-guidelines/SKILL.md",
     ".github/skills/factory-ux-review/SKILL.md",
+    ".github/hooks/factory-analytics.json",
     "scripts/specialist_models.py",
     "scripts/validate_specialist_profiles.py",
     "scripts/check_factory_readiness.py",
+    "scripts/factory_events.py",
 )
 MANIFEST = ".github/software-factory/install-manifest.json"
 PREFERENCES = ".factory/model-preferences.json"

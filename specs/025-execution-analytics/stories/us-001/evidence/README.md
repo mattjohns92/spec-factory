@@ -1,0 +1,1 @@
+Events are from a live Claude Code run on 2026-12-18 recorded with the pre-correction script; their `command` fields were later passed through the final redaction (`redact_command`), the report was regenerated with the final script, and check-run roles are null because `--role` was added afterwards.

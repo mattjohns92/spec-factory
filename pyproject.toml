@@ -48,6 +48,7 @@ only-include = [
     "src/specfactory/assets/.github/skills/factory-ux-design/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-ux-guidelines/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-ux-review/SKILL.md",
+    "src/specfactory/assets/.github/hooks/factory-analytics.json",
     "src/specfactory/assets/.claude/agents/factory-lead.md",
     "src/specfactory/assets/.claude/agents/architect.md",
     "src/specfactory/assets/.claude/agents/engineer.md",
@@ -68,6 +69,7 @@ only-include = [
     "src/specfactory/assets/scripts/check_factory_readiness.py",
     "src/specfactory/assets/scripts/validate_specialist_profiles.py",
     "src/specfactory/assets/scripts/specialist_models.py",
+    "src/specfactory/assets/scripts/factory_events.py",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -99,6 +101,7 @@ only-include = [
     "src/specfactory/assets/.github/skills/factory-ux-design/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-ux-guidelines/SKILL.md",
     "src/specfactory/assets/.github/skills/factory-ux-review/SKILL.md",
+    "src/specfactory/assets/.github/hooks/factory-analytics.json",
     "src/specfactory/assets/.claude/agents/factory-lead.md",
     "src/specfactory/assets/.claude/agents/architect.md",
     "src/specfactory/assets/.claude/agents/engineer.md",
@@ -119,4 +122,5 @@ only-include = [
     "src/specfactory/assets/scripts/check_factory_readiness.py",
     "src/specfactory/assets/scripts/validate_specialist_profiles.py",
     "src/specfactory/assets/scripts/specialist_models.py",
+    "src/specfactory/assets/scripts/factory_events.py",
 ]

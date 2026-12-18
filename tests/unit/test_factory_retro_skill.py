@@ -55,6 +55,24 @@ class FactoryRetroSkillTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 
+    def test_recorded_factory_analytics_are_labelled_evidence_and_other_telemetry_is_not_assumed(self):
+        text = " ".join(SKILL.read_text(encoding="utf-8").split())
+        for phrase in (
+            "execution telemetry beyond the recorded Factory analytics files described below",
+            "When present, recorded Factory analytics are project evidence you may read",
+            "`specs/*/stories/*/execution-report.md`",
+            "`execution-events.jsonl`",
+            "`python scripts/factory_events.py summary`, which writes nothing",
+            "Label what you take from them as recorded evidence, not observed in this conversation",
+            "keep values they report as unknown unknown",
+            "candidates to investigate, not confirmed waste",
+            # retro behaviour is otherwise unchanged and it still creates no analytics
+            "monitoring, analytics, or other background behavior",
+            "The report is the only permitted repository change",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
     def test_report_is_standalone_and_identifies_its_scope_and_limitations(self):
         text = SKILL.read_text(encoding="utf-8").lower()
         for phrase in (

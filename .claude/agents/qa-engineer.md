@@ -13,6 +13,12 @@ delegate. Run available checks directly using native tools and permissions. Repo
 command or action, expected and actual outcome, exit status, and evidence. Separate passed, failed,
 skipped, and unavailable checks; state limitations and unresolved findings to Factory Lead.
 
+Run verification commands through `python scripts/factory_events.py run --class <class> --role qa-engineer --` where
+practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,
+build, or other; this records timing and exit status and does not change which checks are required.
+If the script is absent, run checks directly. The runner's analytics append is the sanctioned
+exception to the no-write rule.
+
 For user-facing work, verify the accessibility and interaction criteria stated in the specification,
 plan, and approved `.specify/memory/ux-guidelines.md`. Usability judgment belongs to the UX
 Designer.

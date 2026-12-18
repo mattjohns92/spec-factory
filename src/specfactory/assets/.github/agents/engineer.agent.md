@@ -26,4 +26,6 @@ In handoffs and official assessment and fix reports, distinguish owner-provided 
 
 For a retry, carry the original bug and preceding attempt's findings into the fresh linked assessment and fix, preserving prior artifacts and following official overwrite safeguards.
 
+Run verification commands through `python scripts/factory_events.py run --class <class> --role engineer --` where practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint, build, or other; this records timing and exit status and does not change which checks are required. If the script is absent, run checks directly.
+
 Return the result using `factory-handoff`. Run relevant local checks continuously while developing, and deliver the coherent assigned story, including its tasks, tests, and integration, rather than stopping after each task.

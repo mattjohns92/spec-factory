@@ -214,6 +214,61 @@ class InstallScenarioTests(WorkflowCase):
         self.assertTrue(all((repo / path).is_file() for path in readiness.CLAUDE_FILES))
         self.assertIn("Factory providers installed: Copilot and Claude", result.stdout)
 
+    def test_installed_event_recorder_writes_a_story_report_in_the_application(self):
+        repo = self.spec_kit_repo()
+        self.assert_install_ok(self.install(repo, "--provider", "both"))
+        relative = "scripts/factory_events.py"
+        self.assertEqual((repo / relative).read_bytes(), self.source_bytes(relative))
+        (repo / "specs" / "001-demo").mkdir(parents=True)
+        tool = [sys.executable, repo / "scripts" / "factory_events.py"]
+        for arguments in (
+            ["record", "story-start", "--story", "001-demo/us-001", "--provider", "claude"],
+            ["record", "dispatch", "--role", "engineer", "--purpose", "initial"],
+            ["run", "--class", "focused-unit", "--", sys.executable, "-c", "pass"],
+            ["record", "return", "--role", "engineer", "--outcome", "done"],
+            ["report"],
+        ):
+            result = run([*tool, *arguments], cwd=repo)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("warning", result.stderr)
+        report = repo / "specs/001-demo/stories/us-001/execution-report.md"
+        self.assertIn("# Execution Report: 001-demo/us-001", report.read_text(encoding="utf-8"))
+        self.assertTrue((repo / ".factory/analytics/active-story.json").is_file())
+        self.assertEqual((repo / ".factory/analytics/.gitignore").read_text(encoding="utf-8"), "*\n")
+        self.assertFalse((repo / ".factory/active-story.json").exists())
+        installed = run([sys.executable, repo / "scripts" / "check_factory_readiness.py"], cwd=repo)
+        self.assertNotIn("[FAIL]", installed.stdout)
+
+    def test_installed_copilot_hook_records_a_specialist_run_and_readiness_stays_clean(self):
+        repo = self.spec_kit_repo()
+        settings = repo / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_bytes(b'{"hooks": {}}\n')
+        self.assert_install_ok(self.install(repo, "--provider", "copilot"))
+        relative = ".github/hooks/factory-analytics.json"
+        self.assertEqual((repo / relative).read_bytes(), self.source_bytes(relative))
+        self.assertEqual(settings.read_bytes(), b'{"hooks": {}}\n')
+        (repo / "specs" / "001-demo").mkdir(parents=True)
+        tool = [sys.executable, repo / "scripts" / "factory_events.py"]
+        result = run([*tool, "record", "story-start", "--story", "001-demo/us-001", "--provider", "copilot"], cwd=repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        hooks = json.loads((repo / relative).read_text(encoding="utf-8"))["hooks"]
+        for event, offset in (("subagentStart", 0), ("subagentStop", 12000)):
+            payload = {"sessionId": "s-1", "cwd": str(repo), "timestamp": 1797588000000 + offset,
+                       "agentId": "a-1", "agentType": "Engineer", "agentName": "engineer"}
+            command = hooks[event][0]["bash"].split(" || ")[0].split()
+            self.assertEqual(command[:2], ["python", "scripts/factory_events.py"])
+            completed = subprocess.run([sys.executable, *command[1:]], cwd=repo, input=json.dumps(payload),
+                                       capture_output=True, text=True, timeout=60)
+            self.assertEqual((completed.returncode, completed.stdout, completed.stderr), (0, "", ""))
+        result = run([*tool, "report"], cwd=repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = (repo / "specs/001-demo/stories/us-001/execution-report.md").read_text(encoding="utf-8")
+        self.assertIn("| engineer | 0 | 0 | 12s | - | - | 1 | hook |", report)
+        installed = run([sys.executable, repo / "scripts" / "check_factory_readiness.py"], cwd=repo)
+        self.assertNotIn("[FAIL]", installed.stdout)
+        self.assertIn("other than the log-only Factory analytics hook", installed.stdout)
+
     def test_factory_install_preserves_active_claude_spec_kit_integration(self):
         repo = self.spec_kit_repo(integration="claude")
         before = run(["specify", "integration", "status", "--json"], cwd=repo)
