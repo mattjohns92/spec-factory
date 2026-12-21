@@ -1,5 +1,5 @@
 """Tests for the execution event recorder, check runner, execution report (Feature 025 US-001) and
-provider hook adapter (US-002), and cross-story summary (US-003)."""
+provider hook adapter (US-002), and cross-story summary (US-003); analytics accuracy (Feature 026 US-004)."""
 
 import importlib.util
 import io
@@ -692,7 +692,9 @@ class ReportTests(Project):
         checks = self.section(text, "D")
         self.assertIn("| unchanged |", checks)
         self.assertIn("| changed |", checks)
-        self.assertIn("Total runs: 3; measured time: 6m 00s; full-suite runs: 3; repeated commands: 1", checks)
+        # Feature 026 US-004: the class-based count is labelled as declared, beside the derived count.
+        self.assertIn("Total runs: 3; measured time: 6m 00s; declared full-suite runs: 3; repeated commands: 1", checks)
+        self.assertIn("Whole-suite test runs (derived): 3;", checks)
         self.assertIn("potentially redundant runs: 2 (see F)", checks)
         for match in re.finditer(r"waste", text):
             self.assertRegex(text[max(match.start() - 14, 0):match.start()], r"not (confirmed )?$")
@@ -1018,7 +1020,9 @@ class SummaryTests(Project):
             "Code Review passes": "2 | 1 | 0.5 | 0.5 | 1",
             "Remediation cycles": "2 | 1 | 1.5 | 1.5 | 3",
             "Automated check time": "2 | 1 | 1m 15s | 1m 15s | 2m 30s",
-            "Full-suite runs": "2 | 1 | 0.5 | 0.5 | 1",
+            "Full-suite runs (declared class)": "2 | 1 | 0.5 | 0.5 | 1",
+            "Whole-suite test runs (derived)": "2 | 1 | 1.0 | 1 | 2",  # `python -m unittest` in both
+            "E2E runs": "2 | 1 | 0.0 | 0 | 0",
             "Recorded owner interventions (checkpoints and resumes)": "3 | 0 | 1.0 | 1 | 3",
             "Recorded owner waiting": "1 | 2 | 15m 00s | 15m 00s | 15m 00s",
         }
@@ -1030,9 +1034,9 @@ class SummaryTests(Project):
         self.assertEqual(self.row(text, "inadequate-tests"), "| inadequate-tests | 1 | 1 |")
         self.assertLess(text.index("| regression |"), text.index("| inadequate-tests |"))
         self.assertEqual(self.row(text, "002-other/us-001"),
-                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 6) + " | 1 | unknown |")
+                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 8) + " | 1 | unknown |")
         self.assertEqual(self.row(text, "001-demo/us-001"),
-                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 2 | 15m 00s |")
+                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 1 | 0 | 2 | 15m 00s |")
 
     def test_a_recorded_cycle_without_dispatches_is_counted_consistently_with_its_reason(self):
         self.write_story(Path("specs/001-demo/stories/us-001"), [
@@ -1512,6 +1516,419 @@ class HookReportTests(Project):
                       "hooks are not installed or opted in, or the folder is not trusted)", self.section(text, "G"))
 
 
+FIXTURES = REPOSITORY_ROOT / "tests" / "fixtures" / "analytics"
+FIXTURE_STORIES = {  # fixture file -> story key it is reported under
+    "005-us-004.jsonl": "005-sample-feature/us-004",
+    "005-us-005.jsonl": "005-sample-feature/us-005",
+    "005-us-005-interrupted.jsonl": "005-marked/us-005",
+    "006-us-001.jsonl": "006-second-feature/us-001",
+    "old-format.jsonl": "001-sample/us-001",
+    "unknown-event-type.jsonl": "001-sample/us-002",
+}
+
+
+class AnalyticsFixtureTests(Project):
+    """Feature 026 US-004 (SC-006): reports regenerated from neutralised copies of three real event
+    records (owner decision D1, Option B) and from small planted fixtures."""
+
+    use_git = False
+    section = staticmethod(ReportTests.section)
+
+    def setUp(self):
+        super().setUp()
+        for name, story in FIXTURE_STORIES.items():
+            feature, number = story.split("/")
+            target = self.root / "specs" / feature / "stories" / number / "execution-events.jsonl"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(FIXTURES / name, target)
+
+    def report_for(self, name):
+        story = FIXTURE_STORIES[name]
+        result = self.tool("report", story)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.warnings(result), [])
+        feature, number = story.split("/")
+        return (self.root / "specs" / feature / "stories" / number / "execution-report.md").read_text(encoding="utf-8")
+
+    def test_fixtures_are_neutralised_copies(self):
+        forbidden = re.compile(r"(?i)lyniq|research|backup|claim|personalis|outline|49 files|overwrit|proposal|restore")
+        for name in FIXTURE_STORIES:
+            for line in (FIXTURES / name).read_text(encoding="utf-8").splitlines():
+                event = json.loads(line)
+                for field in ("story", "summary", "outcome"):
+                    with self.subTest(fixture=name, id=event["id"], field=field):
+                        self.assertIsNone(forbidden.search(str(event.get(field) or "")))
+
+    def test_unmarked_long_interval_is_flagged_and_unchanged_and_missing_telemetry_is_disclosed(self):
+        text = self.report_for("005-us-005.jsonl")
+        summary, agents, checks = self.section(text, "A"), self.section(text, "B"), self.section(text, "D")
+        self.assertIn("| Cumulative specialist time (dispatch to return) | 21h 27m | recorder | "
+                      "dispatch-to-return elapsed |", summary)
+        item = [line for line in agents.splitlines() if line.startswith("- 2026-12-19T06:38:15.042Z engineer")]
+        self.assertEqual(len(item), 1, agents)
+        self.assertIn("(remediation, 12h 15m)", item[0])
+        self.assertIn("[possibly includes waiting: no interruption marker on an interval over 4h 00m; value unchanged]",
+                      item[0])
+        self.assertIn("engineer interval dispatched at 2026-12-19T06:38:15.042Z lasted 12h 15m with no interruption "
+                      "marker", self.section(text, "F"))
+        self.assertIn("| Automated check time (sum of runs) | unknown: check telemetry missing", summary)
+        self.assertNotRegex(summary, r"\| Automated check time \(sum of runs\) \| 0")
+        self.assertIn("Check telemetry missing: 14 Engineer or QA return(s) were recorded", checks)
+        self.assertIn("(9 of them report test results in their outcome)", self.section(text, "G"))
+        for kind in ("elapsed (reference)", "dispatch-to-return elapsed", "concurrent (specialists)",
+                     "waiting or interruption", "concurrent (check runs)", "| unknown |"):
+            self.assertIn(kind, summary)
+
+    def test_marked_interval_is_elapsed_with_interruption_not_active_time(self):
+        text = self.report_for("005-us-005-interrupted.jsonl")
+        summary, agents = self.section(text, "A"), self.section(text, "B")
+        # 21h 27m less the 12h 15m interrupted interval
+        self.assertIn("| Cumulative specialist time (dispatch to return; excludes 1 interrupted interval(s)) | 9h 12m |",
+                      summary)
+        self.assertIn("| Interrupted specialist intervals (not counted as active time; active portion unknown) | "
+                      "12h 15m elapsed in 1 interval(s) (usage-limit 1) | recorder | "
+                      "dispatch-to-return elapsed with interruption |", summary)
+        self.assertIn("engineer (remediation, 12h 15m elapsed with interruption: usage-limit; not active time, "
+                      "active portion unknown)", agents)
+        self.assertIn("| engineer | 11 | 11 | 7h 20m + 1 interrupted interval(s), active portion unknown |", agents)
+        self.assertNotIn("possibly includes waiting", text)
+        self.assertNotIn("12h 15m (55% of wall clock)", self.section(text, "F"))
+        self.assertRegex(self.section(text, "E"), r"\| Interruptions [^|]*\| 2 \|[^|]*engineer at 2026-12-19T18:53:59")
+
+    def test_006_scope_identical_failure_cycles_and_purpose_conflict(self):
+        text = self.report_for("006-us-001.jsonl")
+        checks, cycles, investigate = self.section(text, "D"), self.section(text, "C"), self.section(text, "F")
+        unit_rows = [line for line in checks.splitlines() if "| `npm run test:unit` |" in line]
+        self.assertEqual(len(unit_rows), 5)
+        for row in unit_rows:
+            self.assertIn("| full-suite | whole-suite |", row)
+        self.assertIn("`npm run test:unit -- --reporter=default --reporter=json --outputFile=~/AppData/Local/Temp/claude/"
+                      "s/672209318904/scratchpad/qa/unit.json` declared focused-unit in 1 run(s) but its derived scope "
+                      "is whole-suite", checks)
+        self.assertIn("`npm run test:unit` failed identically at 2026-12-20T19:35:28.381Z and "
+                      "2026-12-20T20:32:20.308Z (exit 1, same counts, tree unchanged).", investigate)
+        self.assertIn("remediation dispatches: 2; remediation cycles: 3", cycles)
+        self.assertIn("- The tooling-failure cycle at 2026-12-20T20:50:45.482Z had no remediation dispatch before the "
+                      "next cycle; the next dispatch was ux-designer recorded `initial` at 2026-12-20T20:50:45.891Z.",
+                      cycles)
+        conflicts = [line for line in cycles.splitlines() if "possibly a re-review or rework" in line]
+        self.assertEqual(conflicts, ["- 2026-12-20T20:50:45.891Z ux-designer dispatch recorded `initial` after the "
+                                     "tooling-failure cycle at 2026-12-20T20:50:45.482Z, and ux-designer was previously "
+                                     "dispatched at 2026-12-20T20:48:57.401Z: possibly a re-review or rework; record "
+                                     "those as `verification` or `remediation`."])
+        self.assertIn("1 dispatch purpose(s) may not match the sequence of events (see C); they are reported as "
+                      "recorded and counts are unchanged.", self.section(text, "G"))
+
+    def test_005_us_004_cycles_and_one_consistent_scope_for_npm_run_test_unit(self):
+        text = self.report_for("005-us-004.jsonl")
+        checks, cycles = self.section(text, "D"), self.section(text, "C")
+        self.assertIn("remediation dispatches: 3; remediation cycles: 4", cycles)
+        self.assertIn("- 2 cycles recorded together at 2026-12-19T00:13:43.584Z to 2026-12-19T00:13:43.798Z "
+                      "(incorrect-implementation, unmet-criterion) were addressed together by one remediation "
+                      "dispatch (engineer at 2026-12-19T00:13:43.976Z).", cycles)
+        self.assertNotIn("Purpose conflicts", cycles)
+        rows = [line for line in checks.splitlines() if "| `npm run test:unit` |" in line]
+        self.assertEqual(len(rows), 7)
+        self.assertEqual({row.split(" | ")[3] for row in rows},
+                         {"whole-suite", "whole-suite (disagrees with declared)"})
+        self.assertEqual(sum("| full-suite | whole-suite |" in row for row in rows), 2)
+        self.assertEqual(sum("| focused-unit | whole-suite (disagrees with declared) |" in row for row in rows), 5)
+        self.assertIn("- `npm run test:unit` was recorded under more than one declared class (focused-unit 5, "
+                      "full-suite 2); derived scope: whole-suite.", checks)
+        self.assertIn("Whole-suite test runs (derived): 17; E2E runs: 5;", checks)
+
+    def test_old_format_and_unknown_event_types_still_report(self):
+        old = self.report_for("old-format.jsonl")
+        self.assertIn("| Recorded owner waiting (checkpoint to owner resume) | unknown | unknown |", old)
+        self.assertIn("The working-tree fingerprint is unknown for 1 check run(s)", old)
+        self.assertIn("| `python -m unittest` | 1m 00s | 0 | unknown | first run |", old)
+        unknown = self.report_for("unknown-event-type.jsonl")
+        self.assertIn("from 5 recorded event(s)", unknown)
+        self.assertIn("3 event(s) of a type this version does not recognise were ignored (agent-heartbeat 1, "
+                      "missing 1, note 1)", self.section(unknown, "G"))
+        self.assertIn("| qa-engineer | 1 | 1 | 9m 00s | verification 1 | PASS |", self.section(unknown, "B"))
+
+    def test_summary_lists_missing_telemetry_and_shows_unknown_not_zero(self):
+        stories = [f"specs/{FIXTURE_STORIES[name].replace('/', '/stories/')}"
+                   for name in ("005-us-004.jsonl", "005-us-005.jsonl", "006-us-001.jsonl")]
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        result = self.tool("summary", *stories)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)
+        text = result.stdout
+        row = SummaryTests.row
+        self.assertEqual(row(text, "Automated check time"), "| Automated check time | 2 | 1 | 1h 34m | 1h 34m | 3h 09m |")
+        self.assertEqual(row(text, "Whole-suite test runs (derived)"),
+                         "| Whole-suite test runs (derived) | 2 | 1 | 15.5 | 15.5 | 31 |")
+        self.assertEqual(row(text, "E2E runs"), "| E2E runs | 2 | 1 | 6.0 | 6 | 12 |")
+        self.assertIn("their check time and counts are unknown, not zero: `005-sample-feature/us-005`.", text)
+        self.assertEqual(row(text, "005-sample-feature/us-005"),
+                         "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | unknown | unknown | unknown | "
+                         "unknown | 2 | 44m 56s |")
+
+
+class CheckScopeTests(unittest.TestCase):
+    def test_scope_is_derived_from_the_command(self):
+        cases = {
+            "npm run test:unit": "whole-suite",
+            "npm.cmd run test:unit": "whole-suite",
+            "npm test": "whole-suite",
+            "npm run test:integration -- --hookTimeout=60000": "whole-suite",
+            "npm run test:unit -- --reporter=default --outputFile=~/x/unit.json": "whole-suite",
+            "npm run test:unit -- tests/unit/outline tests/unit/ai": "targeted",
+            "npm run test:integration -- --hookTimeout=60000 tests/integration/a": "targeted",
+            "npx vitest run --config vitest.config.ts tests/unit": "whole-suite",
+            "npx vitest run --config vitest.config.ts tests/unit/a tests/unit/b": "targeted",
+            "npx vitest run --config ~/scratch/seed/vitest.config.mjs": "unknown",
+            "npx vitest run --reporter verbose tests": "whole-suite",
+            "node node_modules/vitest/vitest.mjs run tests/unit/a": "targeted",
+            "node scripts/run-e2e.mjs": "whole-suite",
+            "node scripts/run-e2e.mjs some-spec workflow.spec": "targeted",
+            'node scripts/run-e2e.mjs some-spec -g "keyboard only"': "targeted",
+            "python -m unittest": "whole-suite",
+            "python -m unittest discover -s tests -t .": "whole-suite",
+            "python -m unittest tests.unit.test_factory_events": "targeted",
+            "pytest": "whole-suite",
+            "pytest -k slow": "targeted",
+            "python -m pytest tests/unit/test_a.py::test_b": "targeted",
+            "go test ./...": "whole-suite",
+            "go test -run TestX ./...": "targeted",
+            "dotnet test": "whole-suite",
+            "dotnet test --filter Category=Fast": "targeted",
+            "npx tsc --noEmit": "whole-suite",
+            "npx eslint .": "whole-suite",
+            "sh -c [inline code]": "unknown",
+            "python -c [inline code]": "unknown",
+            "some-tool --flag": "unknown",
+            "npx vitest run --unknown-option value": "unknown",
+            "npx vitest run " + "x" * 200 + "...": "targeted",
+            "npm run test:unit -- --a=" + "b" * 200 + "...": "unknown",
+            "": "unknown",
+            None: "unknown",
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(events_module.check_scope(command), expected)
+
+    def test_test_runs_are_told_from_other_tools_and_fall_back_to_the_declared_class(self):
+        def run(command, check_class="unknown"):
+            return events_module._is_test_run({"command": command, "class": check_class})
+        self.assertTrue(run("npm run test:unit", "lint"))
+        self.assertFalse(run("npm run lint", "full-suite"))
+        self.assertFalse(run("npx tsc --noEmit", "full-suite"))
+        self.assertTrue(run("sh -c [inline code]", "integration"))
+        self.assertFalse(run("sh -c [inline code]", "lint"))
+
+
+class AccuracyReportTests(Project):
+    """Feature 026 US-004: duration kinds, interruptions, derived scope and cycle explanations."""
+
+    use_git = False
+    write_events = ReportTests.write_events
+    report = ReportTests.report
+    section = staticmethod(ReportTests.section)
+    check = staticmethod(ReportTests.check)
+
+    def test_record_return_stores_an_interruption_and_rejects_unknown_values(self):
+        self.start()
+        self.tool("record", "dispatch", "--role", "engineer", "--purpose", "remediation")
+        marked = self.tool("record", "return", "--role", "engineer", "--interrupted", "usage-limit")
+        bogus = self.tool("record", "return", "--role", "engineer", "--interrupted", "bogus")
+        bare = self.tool("record", "return", "--role", "engineer", "--interrupted")
+        plain = self.tool("record", "return", "--role", "engineer")
+        elsewhere = self.tool("record", "dispatch", "--role", "engineer", "--interrupted", "session-end")
+        for result in (marked, bogus, bare, plain, elsewhere):
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.warnings(marked), [])
+        self.assertEqual(len(self.warnings(bogus)), 1)
+        self.assertIn("unknown interruption 'bogus'; recorded as unknown", bogus.stderr)
+        self.assertEqual(len(self.warnings(elsewhere)), 1)
+        recorded = self.events()
+        self.assertEqual([event.get("interrupted") for event in recorded[2:]],
+                         ["usage-limit", "unknown", "unknown", None, None])
+        self.assertNotIn("interrupted", recorded[-1])
+
+    def test_long_unmarked_interval_threshold_is_four_hours(self):
+        self.assertEqual(events_module.LONG_INTERVAL_SECONDS, 4 * 3600)
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            {"ts": "2026-12-18T14:00:00.000Z", "type": "return", "role": "engineer", "outcome": "done"},
+            {"ts": "2026-12-18T14:00:00.000Z", "type": "dispatch", "role": "qa-engineer", "purpose": "verification"},
+            {"ts": "2026-12-18T18:00:01.000Z", "type": "return", "role": "qa-engineer", "outcome": "PASS"},
+        ])
+        text = self.report()
+        agents = self.section(text, "B")
+        self.assertIn("engineer (initial, 4h 00m): no summary recorded -> done\n", agents)
+        self.assertIn("qa-engineer (verification, 4h 00m): no summary recorded -> PASS [possibly includes waiting",
+                      agents)
+        self.assertIn("| Cumulative specialist time (dispatch to return) | 8h 00m |", text)
+
+    def test_overlapping_check_runs_rerun_key_by_command_and_mixed_classes(self):
+        first = self.check("2026-12-18T10:00:00.000Z", "aaaa", command="npm run test:unit", check_class="focused-unit",
+                           duration_ms=60000)
+        second = self.check("2026-12-18T10:00:30.000Z", "aaaa", command="npm run test:unit", check_class="full-suite",
+                            duration_ms=60000)
+        self.write_events([first, second])
+        text = self.report()
+        self.assertIn("| Time with two or more check runs overlapping | 30s | recorder | concurrent (check runs) |",
+                      self.section(text, "A"))
+        self.assertIn("| full-suite | whole-suite | `npm run test:unit` | 1m 00s | 0 | unknown | unchanged |",
+                      self.section(text, "D"))
+        self.assertIn("Equivalent full-suite check `npm run test:unit` re-ran at 2026-12-18T10:00:30.000Z on an "
+                      "unchanged tree", self.section(text, "F"))
+        self.assertIn("was recorded under more than one declared class (focused-unit 1, full-suite 1)",
+                      self.section(text, "D"))
+        self.assertIn("1 check run(s) have a declared class that disagrees with the derived scope, and 1 command(s)",
+                      self.section(text, "G"))
+
+    def test_full_suites_per_pass_count_derived_whole_suite_test_runs(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            self.check("2026-12-18T10:01:00.000Z", "aaaa", command="npm run test:unit", check_class="focused-unit"),
+            self.check("2026-12-18T10:05:00.000Z", "bbbb", command="npm run test:unit", check_class="focused-unit"),
+            self.check("2026-12-18T10:09:00.000Z", "cccc", command="npm run lint", check_class="full-suite"),
+            {"ts": "2026-12-18T10:20:00.000Z", "type": "return", "role": "engineer", "outcome": "done"},
+        ])
+        investigate = self.section(self.report(), "F")
+        self.assertIn("2 full-suite runs within one engineer pass", investigate)
+        self.assertNotIn("npm run lint` 2026", investigate)
+
+    def test_remediation_dispatch_without_a_cycle_and_matching_counts_are_explained(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "remediation"},
+            {"ts": "2026-12-18T10:05:00.000Z", "type": "return", "role": "engineer"},
+        ])
+        self.assertIn("The remediation dispatch to engineer at 2026-12-18T10:00:00.000Z has no recorded cycle before it.",
+                      self.section(self.report(), "C"))
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "cycle", "reason": "regression"},
+            {"ts": "2026-12-18T10:01:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "remediation"},
+            {"ts": "2026-12-18T10:05:00.000Z", "type": "return", "role": "engineer"},
+        ])
+        cycles = self.section(self.report(), "C")
+        self.assertIn("Each remediation cycle was followed by one remediation dispatch.", cycles)
+        self.assertNotIn("Purpose conflicts", cycles)
+
+    def test_check_telemetry_is_not_reported_missing_without_engineer_or_qa_returns(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "code-reviewer", "purpose": "verification"},
+            {"ts": "2026-12-18T10:05:00.000Z", "type": "return", "role": "code-reviewer", "outcome": "PASS"},
+        ])
+        text = self.report()
+        self.assertNotIn("telemetry missing", text)
+        self.assertIn("| Automated check time (sum of runs) | unknown | unknown | cumulative checks |", text)
+
+    def conflicts(self, sequence, interrupted=(), same_time=()):
+        """Purpose-conflict lines for (role, purpose) dispatches, each returned, and "cycle" entries. Returns
+        of the dispatches at the positions in `interrupted` are marked interrupted; dispatches at the positions
+        in `same_time` share the previous item's timestamp (parallel dispatches)."""
+        events, minute = [], -1
+        for index, item in enumerate(sequence):
+            minute += 0 if index in same_time else 1
+            ts = f"2026-12-18T10:{minute:02d}:00.000Z"
+            if item == "cycle":
+                events.append({"ts": ts, "type": "cycle", "reason": "regression"})
+            else:
+                events.append({"ts": ts, "type": "dispatch", "role": item[0], "purpose": item[1]})
+                returned = {"ts": ts.replace(":00.000Z", ":30.000Z"), "type": "return", "role": item[0]}
+                if index in interrupted:
+                    returned["interrupted"] = "usage-limit"
+                events.append(returned)
+        self.write_events(events)
+        return [line for line in self.section(self.report(), "C").splitlines()
+                if line.startswith("- ") and "possibly a re-review or rework" in line]
+
+    def test_reviewer_initial_after_cycle_and_remediation_is_a_purpose_conflict(self):
+        found = self.conflicts([("engineer", "initial"), ("code-reviewer", "initial"), "cycle",
+                                ("engineer", "remediation"), ("code-reviewer", "initial")])
+        self.assertEqual(found, ["- 2026-12-18T10:04:00.000Z code-reviewer dispatch recorded `initial` after the "
+                                 "remediation dispatch to engineer at 2026-12-18T10:03:00.000Z, and code-reviewer was "
+                                 "previously dispatched at 2026-12-18T10:01:00.000Z: possibly a re-review or rework; "
+                                 "record those as `verification` or `remediation`."])
+
+    def test_repeat_reviewer_initial_without_a_cycle_is_not_a_purpose_conflict(self):
+        # Changed from round 1 (which flagged any repeat): with no cycle or remediation between them, a
+        # second `initial` review may be a separate first review, so it is no longer flagged.
+        self.assertEqual(self.conflicts([("engineer", "initial"), ("qa-engineer", "initial"),
+                                         ("qa-engineer", "initial")]), [])
+
+    def test_parallel_initial_parts_are_not_purpose_conflicts(self):
+        self.assertEqual(self.conflicts([("engineer", "initial"), "cycle", ("engineer", "remediation"),
+                                         ("qa-engineer", "initial"), ("qa-engineer", "initial")],
+                                        same_time={4}), [])
+
+    def test_ux_design_then_first_ux_review_is_not_a_purpose_conflict(self):
+        self.assertEqual(self.conflicts([("ux-designer", "initial"), ("engineer", "initial"),
+                                         ("ux-designer", "initial")]), [])
+
+    def test_reviewer_redispatched_after_an_interrupted_return_is_not_a_purpose_conflict(self):
+        # The same sequence without the interruption is flagged (see the first purpose-conflict test).
+        self.assertEqual(self.conflicts([("engineer", "initial"), ("code-reviewer", "initial"), "cycle",
+                                         ("engineer", "remediation"), ("code-reviewer", "initial")],
+                                        interrupted={1}), [])
+
+    def test_engineer_initial_parts_are_conflicts_only_after_rework_since_the_last_part(self):
+        self.assertEqual(self.conflicts([("engineer", "initial"), ("engineer", "initial"), ("engineer", "initial"),
+                                         ("code-reviewer", "verification"), ("engineer", "initial")]), [])
+        self.assertEqual(self.conflicts([("engineer", "initial"), "cycle", ("engineer", "remediation"),
+                                         ("engineer", "initial")]), [])
+        found = self.conflicts([("engineer", "initial"), ("code-reviewer", "verification"), "cycle",
+                                ("engineer", "initial")])
+        self.assertEqual(len(found), 1)
+        self.assertIn("engineer dispatch recorded `initial` after the regression cycle at 2026-12-18T10:02:00.000Z",
+                      found[0])
+
+    def test_unknown_interruption_values_are_reported_as_unknown(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            {"ts": "2026-12-18T10:10:00.000Z", "type": "return", "role": "engineer", "interrupted": True},
+            {"ts": "2026-12-18T10:10:00.000Z", "type": "dispatch", "role": "qa-engineer", "purpose": "verification"},
+            {"ts": "2026-12-18T10:20:00.000Z", "type": "return", "role": "qa-engineer",
+             "interrupted": {"reason": "<b>x</b>"}},
+        ])
+        text = self.report()
+        self.assertIn("20m 00s elapsed in 2 interval(s) (unknown 2)", self.section(text, "A"))
+        self.assertIn("elapsed with interruption: unknown;", self.section(text, "B"))
+        self.assertNotIn("True", text)
+        self.assertNotIn("<b>", text)
+
+    def test_specialist_time_rows_disclose_excluded_interrupted_intervals(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            {"ts": "2026-12-18T10:10:00.000Z", "type": "return", "role": "engineer", "interrupted": "usage-limit"},
+            {"ts": "2026-12-18T10:10:00.000Z", "type": "dispatch", "role": "qa-engineer", "purpose": "verification"},
+            {"ts": "2026-12-18T10:20:00.000Z", "type": "return", "role": "qa-engineer"},
+        ])
+        summary = self.section(self.report(), "A")
+        self.assertIn("| Time with any specialist active (excludes 1 interrupted interval(s)) | 10m 00s |", summary)
+        self.assertIn("| Time with two or more specialists active (excludes 1 interrupted interval(s)) | 0.0s |", summary)
+
+    def test_summary_whole_suite_runs_are_unknown_when_every_check_scope_is_unknown(self):
+        self.write_events([
+            {"ts": "2026-12-18T10:00:00.000Z", "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            self.check("2026-12-18T10:01:00.000Z", "aaaa", command="some-tool --flag", check_class="full-suite"),
+            self.check("2026-12-18T10:05:00.000Z", "bbbb", command="sh -c [inline code]", check_class="integration"),
+            {"ts": "2026-12-18T10:20:00.000Z", "type": "return", "role": "engineer", "outcome": "done"},
+        ])
+        result = self.tool("summary")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(SummaryTests.row(result.stdout, "Whole-suite test runs (derived)"),
+                         "| Whole-suite test runs (derived) | 0 | 1 | unknown | unknown | unknown |")
+        self.assertEqual(SummaryTests.row(result.stdout, "Full-suite runs (declared class)"),
+                         "| Full-suite runs (declared class) | 1 | 0 | 1.0 | 1 | 1 |")
+        self.assertIn("E2E runs are heuristic", result.stdout)
+
+    def test_e2e_runs_count_only_test_runs(self):
+        def e2e(command, check_class):
+            return events_module._is_e2e_run({"command": command, "class": check_class})
+        self.assertFalse(e2e("npx tsc -p tsconfig.e2e.json", "typecheck"))
+        self.assertFalse(e2e("npx tsc -p tsconfig.e2e.json", "e2e"))
+        self.assertFalse(e2e("npx eslint e2e", "lint"))
+        self.assertTrue(e2e("npx playwright test", "other"))
+        self.assertTrue(e2e("node scripts/run-e2e.mjs", "other"))
+        self.assertTrue(e2e("some-runner", "e2e"))
+
+
 class DistributionTests(unittest.TestCase):
     def test_packaged_script_matches_the_root_script(self):
         self.assertEqual((PACKAGED / "scripts/factory_events.py").read_bytes().replace(b"\r\n", b"\n"),
@@ -1633,6 +2050,8 @@ class ProfileTests(unittest.TestCase):
                     f"record story-start --story <feature>/us-NNN --provider {provider}",
                     "record session-resume", "record dispatch --role <role> --purpose",
                     "record return --role <role> --outcome", "record cycle --reason <reason>",
+                    "add `--interrupted usage-limit|session-end` when the interval included a usage limit or "
+                    "session end",
                     "delegation-failure", "`unknown` (the default)", "Record `checkpoint`", "`owner-resume`",
                     "without waiting to be asked", "python scripts/factory_events.py report",
                     "link `execution-report.md` from the story `summary.md`",
@@ -1641,6 +2060,9 @@ class ProfileTests(unittest.TestCase):
                     "Never reconstruct or estimate timings",
                     "record story-end` when the owner accepts the story or it is abandoned",
                     "using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or ux-designer",
+                    "Use `initial` for a role's first assignment of a piece of work (including a new part or a first "
+                    "review), `verification` for a re-check or re-review after changes, and `remediation` for "
+                    "corrections.",
                 ):
                     with self.subTest(path=str(path), phrase=phrase):
                         self.assertIn(phrase, text)

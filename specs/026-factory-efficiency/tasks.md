@@ -59,10 +59,10 @@ Each story ends at its own owner-acceptance checkpoint. Mark a task complete onl
 
 ## US-004 - Analytics accuracy (Medium)
 
-- [ ] T022 Add the neutralised fixtures (D1 Option B) and the planted fixtures under `tests/fixtures/analytics/`.
-- [ ] T023 Make the FR-022 change: `record return --interrupted`. Document it in both Lead recording paragraphs.
-- [ ] T024 Make the FR-023 change: duration labels, the long-interval flag, and the overlapping check-runs row.
-- [ ] T025 Make the FR-024 change: `check_scope`, the derived-scope column, disagreement disclosure, the rerun key by command, and full-suites-per-pass counted on derived scope.
-- [ ] T026 Make the FR-025 to FR-027 changes: missing-telemetry disclosure, the cycles-versus-dispatches explanation, the purpose-conflict flag, unknown event types counted, and the new summary measures.
-- [ ] T027 Copy the script to the packaged location, add the tests for SC-006, and run the full suite once.
-- [ ] T028 Run QA and Code Review, correct the blocking findings, and record the checkpoint.
+- [x] T022 Add the neutralised fixtures (D1 Option B) and the planted fixtures under `tests/fixtures/analytics/`.
+- [x] T023 Make the FR-022 change: `record return --interrupted`. Document it in both Lead recording paragraphs.
+- [x] T024 Make the FR-023 change: duration labels, the long-interval flag, and the overlapping check-runs row.
+- [x] T025 Make the FR-024 change: `check_scope`, the derived-scope column, disagreement disclosure, the rerun key by command, and full-suites-per-pass counted on derived scope.
+- [x] T026 Make the FR-025 to FR-027 changes: missing-telemetry disclosure, the cycles-versus-dispatches explanation, the purpose-conflict flag, unknown event types counted, and the new summary measures.
+- [x] T027 Copy the script to the packaged location, add the tests for SC-006, and run the full suite once.
+- [x] T028 Run QA and Code Review, correct the blocking findings, and record the checkpoint.

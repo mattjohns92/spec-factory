@@ -1,0 +1,8 @@
+{"id":"unk-01","ts":"2026-11-03T09:00:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"story-start","role":null}
+{"id":"unk-02","ts":"2026-11-03T09:01:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"dispatch","role":"qa-engineer","purpose":"verification","summary":"Verify the story","priority":"high"}
+{"id":"unk-03","ts":"2026-11-03T09:02:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"agent-heartbeat","role":"qa-engineer"}
+{"id":"unk-04","ts":"2026-11-03T09:05:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"check","role":"qa-engineer","class":"focused-unit","command":"pytest tests/unit/test_a.py","duration_ms":4000,"exit":0,"outcome":"completed","counts":{"runner":"pytest","total":3,"passed":3,"failed":0,"skipped":0},"tree":"aaaa","code_tree":"aaaa","end":"2026-11-03T09:05:04.000Z","cpu_seconds":3.5}
+{"id":"unk-05","ts":"2026-11-03T09:06:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"note","role":null,"summary":"free text from a newer recorder"}
+{"id":"unk-06","ts":"2026-11-03T09:07:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","role":null}
+{"id":"unk-07","ts":"2026-11-03T09:10:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"return","role":"qa-engineer","outcome":"PASS","confidence":"high"}
+{"id":"unk-08","ts":"2026-11-03T09:12:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-002","type":"checkpoint","role":null}

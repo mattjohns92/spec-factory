@@ -134,8 +134,11 @@ report without asking. When starting a story, run `record story-start --story <f
 --provider claude`; when resuming it in a new session, `record session-resume`. Before each
 specialist dispatch run `record dispatch --role <role> --purpose initial|verification|remediation
 --summary "<short task>"`, and when it returns `record return --role <role> --outcome "<short
-result>"`, using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or
-ux-designer. Record each remediation cycle with `record cycle --reason <reason> --basis
+result>"` (add `--interrupted usage-limit|session-end` when the interval included a usage limit or
+session end), using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or
+ux-designer. Use `initial` for a role's first assignment of a piece of work (including a new part
+or a first review), `verification` for a re-check or re-review after changes, and `remediation` for
+corrections. Record each remediation cycle with `record cycle --reason <reason> --basis
 observed|suspected --summary "<short description>"`, using a reason from missing-implementation,
 incorrect-implementation, unmet-criterion, regression, inadequate-tests, scope-violation,
 requirements-gap, invalid-qa-finding, review-finding-dismissed, tooling-failure, missing-evidence,

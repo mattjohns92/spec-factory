@@ -1,0 +1,8 @@
+{"id":"old-01","ts":"2026-11-02T09:00:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"story-start","role":null}
+{"id":"old-02","ts":"2026-11-02T09:01:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"dispatch","role":"engineer","summary":"Build the story"}
+{"id":"old-03","ts":"2026-11-02T09:20:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"check","role":"engineer","class":"full-suite","command":"python -m unittest","duration_ms":60000,"exit":0}
+{"id":"old-04","ts":"2026-11-02T09:40:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"return","role":"engineer","outcome":"done; 120 tests pass"}
+{"id":"old-05","ts":"2026-11-02T09:45:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"cycle","role":null,"reason":"regression"}
+{"id":"old-06","ts":"2026-11-02T09:46:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"dispatch","role":"engineer"}
+{"id":"old-07","ts":"2026-11-02T10:00:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"return","role":"engineer"}
+{"id":"old-08","ts":"2026-11-02T10:05:00.000Z","session":"s1","provider":"claude","story":"001-sample/us-001","type":"checkpoint","role":null}

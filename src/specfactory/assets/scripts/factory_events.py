@@ -48,6 +48,9 @@ REASONS = (
     "unknown",
 )
 BASES = ("observed", "suspected")
+INTERRUPTIONS = ("usage-limit", "session-end", "unknown")  # why a dispatch-to-return interval was interrupted
+LONG_INTERVAL_SECONDS = 4 * 3600  # an unmarked interval longer than this may include waiting; flagged, not altered
+TEST_CLASSES = ("focused-unit", "component", "integration", "e2e", "full-suite")
 PROVIDERS = ("claude", "copilot", "unknown")
 ROLE_ALIASES = {
     "factorylead": "factory-lead", "lead": "factory-lead",
@@ -112,6 +115,8 @@ LOCK_OFFSET = 2 ** 31 - 2  # a byte far beyond any events file, locked to serial
 LOCK_ATTEMPTS = 200
 LOCK_DELAY = 0.025
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+TEST_RESULTS = re.compile(  # an outcome that reports test results, e.g. "1248 unit" or "suites pass"
+    r"(?i)\b\d+(?:/\d+)?\s+(?:unit|integration|browser|e2e|tests?|passed)\b|\b(?:suites?|tests?|checks?)\s+pass")
 FAILED_OUTCOME = re.compile(
     r"(?i)(?<!\b0 )(?<!\bno )\b(failed|incomplete|blocked|error|timed out|not completed|did not complete)\b")
 
@@ -374,6 +379,15 @@ def record(root, args):
             warn(f"unknown basis {basis!r}; recorded as unknown")
             basis = "unknown"
         event["basis"] = basis
+    if args.interrupted is not None:
+        if args.type != "return":
+            warn("--interrupted applies only to a return; ignored")
+        else:
+            interrupted = args.interrupted
+            if interrupted not in INTERRUPTIONS:
+                warn(f"unknown interruption {interrupted!r}; recorded as unknown")
+                interrupted = "unknown"
+            event["interrupted"] = interrupted
     append_event(root, event, story_dir)
     if key is None:
         warn(f"no active story; event recorded as unassigned in {UNASSIGNED}")
@@ -879,6 +893,7 @@ HOOK_EVENTS = {
 HOOK_PROVIDERS = ("claude", "copilot")
 HOOK_ROLE_FIELDS = ("agent_type", "agentType", "agentName", "agent_name", "agentDisplayName")
 KNOWN_ROLES = frozenset(ROLE_ALIASES.values())
+KNOWN_TYPES = frozenset(RECORD_TYPES + ("check",) + tuple(HOOK_EVENTS.values()))
 
 
 def _hook_value(payload, *names):
@@ -984,6 +999,224 @@ def hook_main(root, arguments):
     return 0
 
 
+# --- check scope (Feature 026) --------------------------------------------------------------
+
+# Test runners, with the subcommand that runs tests (empty: the program itself runs them). A runner
+# that needs its subcommand and lacks it is not classified.
+SCOPE_RUNNERS = {
+    "vitest": ("run", "watch", "dev"), "jest": (), "mocha": (), "ava": (), "jasmine": (), "karma": ("start", "run"),
+    "playwright": ("test",), "cypress": ("run",), "pytest": (), "py.test": (), "nose2": (), "rspec": (),
+    "phpunit": (), "go": ("test",), "cargo": ("test",), "dotnet": ("test",), "deno": ("test",), "bun": ("test",),
+}
+SCOPE_REQUIRED_SUBCOMMAND = ("karma", "playwright", "cypress", "go", "cargo", "dotnet", "deno", "bun")
+SCOPE_TOOLS = ("tsc", "vue-tsc", "eslint", "ruff", "mypy", "pyright", "flake8", "pylint", "black", "prettier",
+               "biome", "stylelint", "isort")
+SCOPE_PACKAGE_MANAGERS = ("npm", "pnpm", "yarn", "bun")
+SCOPE_PACKAGE_COMMANDS = ("install", "i", "ci", "add", "remove", "uninstall", "update", "upgrade", "init", "create",
+                          "publish", "pack", "link", "why", "outdated", "audit", "config", "cache", "dedupe")
+# Options that narrow a run to some tests (their value, if any, is the selection).
+SCOPE_FILTERS = ("-t", "--testNamePattern", "--test-name-pattern", "-g", "--grep", "--grep-invert", "-k", "--filter",
+                 "--testPathPattern", "--testPathPatterns", "--spec", "--tests", "--related", "--findRelatedTests",
+                 "--onlyChanged", "--changed", "--lf", "--last-failed", "--only-failures", "--only")
+SCOPE_FILTER_FLAGS = ("--onlyChanged", "--changed", "--lf", "--last-failed", "--only-failures", "--only")
+SCOPE_CONFIGS = ("--config", "-c")  # a configuration outside the project root may define another suite
+# Options whose separate value is not a test target.
+SCOPE_VALUES = ("--config", "-c", "--reporter", "-r", "--outputFile", "--output-file", "--maxWorkers", "--max-workers",
+                "--hookTimeout", "--testTimeout", "--timeout", "--root", "--dir", "--pool", "--environment", "--env",
+                "--workers", "-j", "--retries", "--shard", "--rootdir", "-p", "--project", "--settings", "--logger",
+                "-l", "--verbosity", "--results-directory", "--configuration", "--framework", "--tb", "--maxfail",
+                "--durations", "-n", "--junitxml", "--browser", "--mode", "--seed", "-W", "--cov", "--format",
+                "--max-warnings", "--ext", "--cache-location", "--tsconfig")
+# Options known to take no value, so a following word is a target.
+SCOPE_FLAGS = ("-v", "-vv", "-q", "-x", "-s", "-b", "-f", "--verbose", "--quiet", "--ci", "--run", "--bail", "--silent",
+               "--coverage", "--watch", "--no-watch", "--passWithNoTests", "--no-file-parallelism", "--noEmit",
+               "--failfast", "--headed", "--debug", "--no-cache", "--runInBand", "-i", "--detectOpenHandles",
+               "--forceExit", "--color", "--no-color", "--ui", "--fix", "-race", "-short", "--release", "--no-build")
+SUITE_ROOT = re.compile(
+    r"(?i)^(?:\.|\./|\./\.\.\.|\.\.\.|(?:\./)?(?:tests?|specs?|__tests__|e2e)"
+    r"(?:/(?:unit|integration|e2e|component|functional|acceptance|system|api|browser))?/?|[^/]+\.sln)$")
+TEST_SCRIPT = re.compile(r"(?i)test|spec|e2e|vitest|jest|playwright|cypress")
+TOOL_SCRIPT = re.compile(r"(?i)lint|type|tsc|build|format|prettier|compile")
+
+
+def _tool_name(token):
+    name = re.split(r"[\\/]", str(token))[-1].lower()
+    for suffix in (".exe", ".cmd", ".bat", ".ps1", ".js", ".mjs", ".cjs", ".py"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return "python" if re.fullmatch(r"python\d+(\.\d+)*", name) else name
+
+
+def _scope_of_arguments(args, truncated, filters=(), values=(), test_filters=True):
+    """Scope from a runner's arguments: targeted when a target or filter is given, whole-suite when
+    none is, unknown when a word may be an option's value, a configuration file outside the project
+    root is named, or the stored command was shortened."""
+    targeted = ambiguous = False
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token == "--":
+            index += 1
+            continue
+        if token.startswith("-") and len(token) > 1:
+            name, separator, _ = token.partition("=")
+            follows = index + 1 < len(args) and not args[index + 1].startswith("-")
+            if (test_filters and name in SCOPE_FILTERS) or name in filters:
+                targeted = True
+                index += 2 if (follows and not separator and name not in SCOPE_FILTER_FLAGS) else 1
+            elif name in SCOPE_VALUES or name in values:
+                value = token.partition("=")[2] if separator else (args[index + 1] if index + 1 < len(args) else "")
+                if name in SCOPE_CONFIGS and "/" in value:
+                    ambiguous = True
+                index += 1 if separator else 2
+            else:
+                if follows and not separator and name not in SCOPE_FLAGS:
+                    ambiguous = True  # the next word may be this option's value
+                    index += 1
+                index += 1
+            continue
+        if not SUITE_ROOT.match(token.rstrip("/") or token):
+            targeted = True
+        index += 1
+    if targeted:
+        return "targeted"
+    return "unknown" if ambiguous or truncated else "whole-suite"
+
+
+def _scope_details(command):
+    """Return (scope, is_test): scope is whole-suite, targeted or unknown; is_test is True for a test
+    runner or test script, False for another tool (lint, typecheck, build), None when unsure."""
+    if not isinstance(command, str) or not command.strip():
+        return "unknown", None
+    if "[inline code]" in command or "[redacted]" in command:
+        return "unknown", None
+    truncated = len(command) >= COMMAND_LIMIT and command.endswith("...")
+    start, tokens = _handover(_split_command_line(command.replace("\\", "/")))
+    if start >= len(tokens):
+        return "unknown", None
+    return _scope_for(_tool_name(tokens[start]), tokens[start + 1:], truncated, depth=0)
+
+
+def _scope_for(program, args, truncated, depth):
+    if depth > 3:
+        return "unknown", None
+    if program in ("node", "python", "py", "deno") and not (program == "deno" and args[:1] == ["test"]):
+        index = 0
+        while index < len(args) and args[index].startswith("-") and args[index] != "-m":
+            index += 1
+        if index >= len(args):
+            return "unknown", None
+        if args[index] == "-m" and program != "node":
+            if index + 1 >= len(args):
+                return "unknown", None
+            module, rest = args[index + 1].lower(), args[index + 2:]
+            if module == "unittest":
+                return _unittest_scope(rest, truncated), True
+            return _scope_for(module, rest, truncated, depth + 1)
+        script, rest = _tool_name(args[index]), args[index + 1:]
+        if script in SCOPE_RUNNERS or script in SCOPE_TOOLS:
+            return _scope_for(script, rest, truncated, depth + 1)
+        if TEST_SCRIPT.search(script):
+            return _scope_of_arguments(rest, truncated), True
+        return "unknown", None
+    if program in SCOPE_PACKAGE_MANAGERS and not (program == "bun" and args[:1] == ["test"]):
+        rest = list(args)
+        while rest and rest[0].startswith("-"):
+            rest.pop(0)
+        if not rest:
+            return "unknown", None
+        command = rest[0].lower()
+        if command in ("exec", "dlx", "x"):
+            return (_scope_for(_tool_name(rest[1]), rest[2:], truncated, depth + 1) if len(rest) > 1
+                    else ("unknown", None))
+        if command in ("test", "t", "tst"):
+            script, extra = "test", rest[1:]
+        elif command in ("run", "run-script", "rum", "urn"):
+            if len(rest) < 2:
+                return "unknown", None
+            script, extra = rest[1], rest[2:]
+        elif program != "npm" and command not in SCOPE_PACKAGE_COMMANDS:
+            script, extra = rest[0], rest[1:]
+        else:
+            return "unknown", None
+        if script.lower() in SCOPE_RUNNERS or script.lower() in SCOPE_TOOLS:
+            return _scope_for(script.lower(), extra, truncated, depth + 1)
+        kind = True if TEST_SCRIPT.search(script) else (False if TOOL_SCRIPT.search(script) else None)
+        return _scope_of_arguments(extra, truncated), kind
+    if program in ("make", "just"):
+        targets = [token for token in args if not token.startswith("-")]
+        if len(targets) == 1 and len(targets) == len(args):
+            kind = True if TEST_SCRIPT.search(targets[0]) else (False if TOOL_SCRIPT.search(targets[0]) else None)
+            return "whole-suite", kind
+        return "unknown", None
+    if program in SCOPE_RUNNERS:
+        subcommands, rest = SCOPE_RUNNERS[program], list(args)
+        if subcommands and rest and rest[0].lower() in subcommands:
+            rest = rest[1:]
+        elif program in SCOPE_REQUIRED_SUBCOMMAND:
+            return "unknown", None
+        filters = ("-run", "-bench") if program == "go" else (("-m",) if program in ("pytest", "py.test") else ())
+        values = ("-count", "-timeout", "-p", "-tags", "-coverprofile") if program == "go" else ()
+        return _scope_of_arguments(rest, truncated, filters, values), True
+    if program in SCOPE_TOOLS:
+        return _scope_of_arguments(args, truncated, test_filters=False), False
+    return "unknown", None
+
+
+def _unittest_scope(args, truncated):
+    """`python -m unittest`: whole-suite without names, or `discover` from a top-level test folder."""
+    if args[:1] == ["discover"]:
+        rest, start, index = args[1:], None, 0
+        while index < len(rest):
+            token = rest[index]
+            name, separator, value = token.partition("=")
+            if name in ("-s", "--start-directory", "-p", "--pattern", "-k"):
+                value = value if separator else (rest[index + 1] if index + 1 < len(rest) else "")
+                if name in ("-p", "--pattern") and value not in ("test*.py", ""):
+                    return "targeted"
+                if name == "-k":
+                    return "targeted"
+                if name in ("-s", "--start-directory"):
+                    start = value
+                index += 1 if separator else 2
+            elif name in ("-t", "--top-level-directory"):
+                index += 1 if separator else 2
+            elif token.startswith("-"):
+                index += 1
+            else:
+                start = start or token
+                index += 1
+        if start is not None and not SUITE_ROOT.match(start.rstrip("/") or start):
+            return "targeted"
+        return "unknown" if truncated else "whole-suite"
+    return _scope_of_arguments(args, truncated, filters=("-k",))
+
+
+def check_scope(command):
+    """Derive the scope of a recorded check command: whole-suite when a suite script or runner runs
+    without targets, targeted when it is given targets or filters, unknown when unsure. Heuristic."""
+    return _scope_details(command)[0]
+
+
+def _is_test_run(event):
+    """True when the check ran tests: by the command where recognised, otherwise by declared class."""
+    kind = _scope_details(event.get("command"))[1]
+    return kind if kind is not None else event.get("class") in TEST_CLASSES
+
+
+def _is_e2e_run(event):
+    """Heuristic: a test run declared e2e or whose command names e2e, Playwright or Cypress."""
+    return bool(_is_test_run(event)) and (
+        event.get("class") == "e2e" or bool(re.search(r"(?i)e2e|playwright|cypress", str(event.get("command") or ""))))
+
+
+def _scope_disagrees(event, scope):
+    """A declared class that claims a scope (focused or full suite) and a derived scope that contradicts it."""
+    declared = event.get("class")
+    return (declared == "focused-unit" and scope == "whole-suite") or (declared == "full-suite" and scope == "targeted")
+
+
 # --- report ---------------------------------------------------------------------------------
 
 
@@ -1064,6 +1297,14 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     are added to it from the same computations; a value that was not recorded is None, never zero."""
     lines = []
     out = lines.append
+    # Event types this version does not recognise (from a newer or foreign recorder) are ignored and
+    # counted as a limitation; unknown fields of recognised events are ignored.
+    unrecognised = {}
+    for event in events:
+        if event.get("type") not in KNOWN_TYPES:
+            name = clip(event.get("type"), 40) if isinstance(event.get("type"), str) else "missing"
+            unrecognised[name] = unrecognised.get(name, 0) + 1
+    events = [event for event in events if event.get("type") in KNOWN_TYPES]
     if not events:
         raise RecordingError("no valid events")
     ordered = sorted(events, key=lambda event: (event["_at"], event["_order"]))
@@ -1231,9 +1472,26 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     items = [item for item in items if item[2] in KNOWN_ROLES]
     factory_hook_runs = sum(1 for item in items if item[3] == "hook")
     factory_hook_lead = sum(1 for item in items if item[3] == "hook" and item[4] is not None)
-    span_source = " + ".join(sorted({item[3] for item in items})) or "recorder"
 
-    spans = [(start, end) for start, end, *_ in items]
+    def interruption(item):
+        """The recorded interruption of a dispatch-to-return interval; a hook-measured run is measured."""
+        if item[3] != "recorder" or item[5] is None or not item[5].get("interrupted"):
+            return None
+        value = item[5]["interrupted"]
+        return value if isinstance(value, str) and value in INTERRUPTIONS else "unknown"
+
+    def long_unmarked(item):
+        return item[3] == "recorder" and interruption(item) is None and item[1] - item[0] > LONG_INTERVAL_SECONDS
+
+    # Interrupted intervals are elapsed time with an interruption, not active time: they are shown
+    # separately and kept out of specialist time and concurrency (their active portion is unknown).
+    interrupted_items = [item for item in items if interruption(item)]
+    active_items = [item for item in items if not interruption(item)]
+    long_items = [item for item in items if long_unmarked(item)]
+    span_source = " + ".join(sorted({item[3] for item in active_items})) or "recorder"
+
+    spans = [(start, end) for start, end, *_ in active_items]
+    interrupted_spans = [(start, end) for start, end, *_ in interrupted_items]
     wall = (ordered[-1]["_at"] - t0).total_seconds()
     cumulative = sum(end - start for start, end in spans)
     union = _union(spans)
@@ -1255,8 +1513,10 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         if isinstance(event.get("duration_ms"), (int, float)) and event["duration_ms"] >= 0:
             start = seconds(event["_at"])
             check_spans.append((start, start + event["duration_ms"] / 1000))
-    measured = _union(spans + waits + gaps + check_spans)
+    # Interrupted intervals are recorded elapsed time, so they count as covered, not as unmeasured.
+    measured = _union(spans + interrupted_spans + waits + gaps + check_spans)
     unmeasured = max(wall - measured, 0.0)
+    check_overlap = _overlap_at_least_two(check_spans)
 
     providers = sorted({event.get("provider") or "unknown" for event in events})
     hook_events = sum(1 for event in events if from_hook(event))
@@ -1265,11 +1525,19 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     if pending_checkpoint is not None:
         limitations.append("The last checkpoint has no recorded owner resume; waiting after it is unknown.")
     cycles = [event for event in ordered if event.get("type") == "cycle"]
+    relation_notes, purpose_conflicts = _cycles_and_dispatches(ordered)
+    if purpose_conflicts:
+        limitations.append(f"{len(purpose_conflicts)} dispatch purpose(s) may not match the sequence of events "
+                           "(see C); they are reported as recorded and counts are unchanged.")
 
-    # automated checks: relation to the previous equivalent run and candidates to investigate
+    # automated checks: relation to the previous equivalent run and candidates to investigate. Runs
+    # are equivalent when their command is the same, whatever class was declared for them.
     check_rows, flags, flagged, previous = [], [], set(), {}
+    scopes = {event["id"]: check_scope(event.get("command")) for event in checks}
+    whole_suite_tests = [event for event in checks if scopes[event["id"]] == "whole-suite" and _is_test_run(event)]
+    whole_suite_ids = {event["id"] for event in whole_suite_tests}
     for event in checks:
-        key = (event.get("class"), event.get("command"))
+        key = event.get("command")
         before = previous.get(key)
         tree = event.get("tree") or "unknown"
         if before is None:
@@ -1284,7 +1552,8 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         else:
             relation = "changed"
         seconds_taken = event["duration_ms"] / 1000 if isinstance(event.get("duration_ms"), (int, float)) else None
-        expensive = event.get("class") in EXPENSIVE_CLASSES or (seconds_taken or 0) >= EXPENSIVE_SECONDS
+        expensive = (event.get("class") in EXPENSIVE_CLASSES or event["id"] in whole_suite_ids
+                     or (seconds_taken or 0) >= EXPENSIVE_SECONDS)
         if relation == "unchanged" and expensive:
             flagged.add(event["id"])
             flags.append(f"Equivalent {event.get('class')} check `{event.get('command')}` re-ran at {event['ts']} on an "
@@ -1306,12 +1575,29 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         check_rows.append((event, relation, seconds_taken))
         previous[key] = event
     for start, end, role, dispatch, returned in intervals:  # Lead passes
-        suites = [event for event in checks if event.get("class") == "full-suite"
-                  and start <= seconds(event["_at"]) <= end and event.get("role") in (None, role)]
+        suites = [event for event in whole_suite_tests
+                  if start <= seconds(event["_at"]) <= end and event.get("role") in (None, role)]
         if len(suites) >= 2:
             flagged.update(event["id"] for event in suites[1:])
             flags.append(f"{len(suites)} full-suite runs within one {role} pass starting {dispatch['ts']} "
-                         f"(at {', '.join(event['ts'] for event in suites)}).")
+                         "(derived whole-suite test runs, whatever the declared class; at "
+                         f"{', '.join('`' + str(event.get('command')) + '` ' + event['ts'] for event in suites)}).")
+    disagreements = [event for event in checks if _scope_disagrees(event, scopes[event["id"]])]
+    disagreement_ids = {event["id"] for event in disagreements}
+    declared_by_command = {}
+    for event in checks:
+        declared = declared_by_command.setdefault(event.get("command"), {})
+        declared[event.get("class") or "unknown"] = declared.get(event.get("class") or "unknown", 0) + 1
+    mixed_classes = {command: declared for command, declared in declared_by_command.items() if len(declared) > 1}
+    if disagreements or mixed_classes:
+        limitations.append(f"{len(disagreements)} check run(s) have a declared class that disagrees with the derived "
+                           f"scope, and {len(mixed_classes)} command(s) were recorded under more than one declared "
+                           "class (see D). Declared classes are shown unchanged; the derived scope is heuristic "
+                           "and is unknown where it is unsure.")
+    unknown_scopes = sum(1 for event in checks if scopes[event["id"]] == "unknown")
+    if unknown_scopes:
+        limitations.append(f"The derived scope is unknown for {unknown_scopes} check run(s) (command not recognised, "
+                           "inline code, an option whose value may be a target, or a shortened command).")
     if checks:
         unknown_counts = sum(1 for event in checks if not isinstance(event.get("counts"), dict))
         if unknown_counts:
@@ -1341,6 +1627,16 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         status = f"owner resumed at {lifecycle[-1]['ts']} after a checkpoint"
     dispatch_total = sum(info["dispatches"] for info in roles.values())
     check_time = sum(end - start for start, end in check_spans)
+    # Engineer or QA returns with no recorded check runs: check telemetry is missing, not zero.
+    checker_returns = [event for event in ordered if event.get("type") == "return"
+                       and event.get("role") in ("engineer", "qa-engineer")]
+    telemetry_missing = bool(checker_returns) and not checks
+    if telemetry_missing:
+        reporting = sum(1 for event in checker_returns if TEST_RESULTS.search(str(event.get("outcome") or "")))
+        limitations.append(f"Check telemetry missing: {len(checker_returns)} Engineer or QA return(s) were recorded "
+                           "but no check runs"
+                           + (f" ({reporting} of them report test results in their outcome)" if reporting else "")
+                           + "; check time, counts and repetition are unknown, not zero.")
 
     out(f"# Execution Report: {story_label}")
     out("")
@@ -1351,42 +1647,73 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     out("")
     out("## A. Story summary")
     out("")
-    out("| Item | Value | Source |")
-    out("| --- | --- | --- |")
-    out(f"| Project | {_cell(project)} | repository |")
-    out(f"| Feature | {_cell(feature)} | recorder |")
-    out(f"| Story | {_cell(story)} | recorder |")
-    out(f"| Provider(s) | {', '.join(providers)} | recorder |")
-    out(f"| Status | {status} | recorder |")
-    out(f"| Sessions | {len(sessions)} | recorder |")
+    out("Each duration is labelled by kind: measured active (hook start to stop), dispatch-to-return elapsed "
+        "(Lead-recorded; may include waiting), waiting or interruption, cumulative checks (sum of runs, "
+        "overlaps counted twice), concurrent, or unknown.")
+    out("")
+    out("| Item | Value | Source | Kind |")
+    out("| --- | --- | --- | --- |")
+    out(f"| Project | {_cell(project)} | repository | - |")
+    out(f"| Feature | {_cell(feature)} | recorder | - |")
+    out(f"| Story | {_cell(story)} | recorder | - |")
+    out(f"| Provider(s) | {', '.join(providers)} | recorder | - |")
+    out(f"| Status | {status} | recorder | - |")
+    out(f"| Sessions | {len(sessions)} | recorder | - |")
     edges = [("hook" if from_hook(event) else "recorder") for event in (ordered[0], ordered[-1])]
-    out(f"| First event | {ordered[0]['ts']} | {edges[0]} |")
-    out(f"| Last event | {ordered[-1]['ts']} | {edges[1]} |")
-    out(f"| Wall clock, first to last event | {duration(wall)} | {' + '.join(sorted(set(edges)))} |")
+    out(f"| First event | {ordered[0]['ts']} | {edges[0]} | - |")
+    out(f"| Last event | {ordered[-1]['ts']} | {edges[1]} | - |")
+    out(f"| Wall clock, first to last event | {duration(wall)} | {' + '.join(sorted(set(edges)))} | "
+        "elapsed (reference) |")
     basis = ("dispatch to return" if not factory_hook_runs
              else "hook start to stop where measured, otherwise dispatch to return")
-    out(f"| Cumulative specialist time ({basis}) | %s | %s |" % measured_or_unknown(cumulative, spans, span_source))
-    out("| Time with any specialist active | %s | %s |" % measured_or_unknown(union, spans, span_source))
-    out("| Time with two or more specialists active | %s | %s |" % measured_or_unknown(concurrent, spans, span_source))
-    out("| Recorded owner waiting (checkpoint to owner resume) | %s | %s |" % measured_or_unknown(owner_wait, waits))
+    active_sources = {item[3] for item in active_items}
+    span_kind = ("unknown" if not spans else "measured active" if active_sources == {"hook"}
+                 else "dispatch-to-return elapsed" if active_sources == {"recorder"}
+                 else "measured active (hook) and dispatch-to-return elapsed")
+    excluded = (f"; excludes {len(interrupted_items)} interrupted interval(s)" if interrupted_items else "")
+    out(f"| Cumulative specialist time ({basis}{excluded}) | %s | %s | {span_kind} |"
+        % measured_or_unknown(cumulative, spans, span_source))
+    excludes = f" ({excluded[2:]})" if excluded else ""
+    out(f"| Time with any specialist active{excludes} | %s | %s | {span_kind} |"
+        % measured_or_unknown(union, spans, span_source))
+    out(f"| Time with two or more specialists active{excludes} | %s | %s | concurrent (specialists) |"
+        % measured_or_unknown(concurrent, spans, span_source))
+    if interrupted_items:
+        reasons_text = ", ".join(f"{name} {count}" for name, count in sorted(
+            {name: sum(1 for item in interrupted_items if interruption(item) == name)
+             for name in {interruption(item) for item in interrupted_items}}.items()))
+        out(f"| Interrupted specialist intervals (not counted as active time; active portion unknown) | "
+            f"{duration(sum(end - start for start, end in interrupted_spans))} elapsed in "
+            f"{len(interrupted_items)} interval(s) ({_cell(reasons_text)}) | recorder | "
+            "dispatch-to-return elapsed with interruption |")
+    out("| Recorded owner waiting (checkpoint to owner resume) | %s | %s | waiting or interruption |"
+        % measured_or_unknown(owner_wait, waits))
     if unknown_gaps:
         gap_text = (f"{duration(session_gap)} recorded; {unknown_gaps} gap(s) unknown (clock anomaly)" if gaps
                     else f"unknown ({unknown_gaps} gap(s) after a clock anomaly)")
     else:
         gap_text = duration(session_gap) if gaps else ("0s" if len(sessions) == 1 else "unknown")
-    out(f"| Session gaps | {gap_text} | recorder |")
+    out(f"| Session gaps | {gap_text} | recorder | waiting or interruption |")
     if anomalies:
         out(f"| Intervals affected by clock anomalies | incomplete: {anomalies} event(s) timestamped earlier than "
-            "an event recorded before them are excluded from sessions and gaps (see G) | recorder |")
-    out("| Automated check time (sum of runs) | %s | %s |" % measured_or_unknown(check_time, check_spans))
-    out(f"| Unmeasured (Lead coordination and unrecorded work; not waste) | {duration(unmeasured)} | derived from recorder |")
+            "an event recorded before them are excluded from sessions and gaps (see G) | recorder | unknown |")
+    if telemetry_missing:
+        out("| Automated check time (sum of runs) | unknown: check telemetry missing (Engineer or QA returns "
+            "were recorded but no check runs; not zero) | unknown | unknown |")
+    else:
+        out("| Automated check time (sum of runs) | %s | %s | cumulative checks |"
+            % measured_or_unknown(check_time, check_spans))
+    out("| Time with two or more check runs overlapping | %s | %s | concurrent (check runs) |"
+        % measured_or_unknown(check_overlap, check_spans))
+    out(f"| Unmeasured (Lead coordination and unrecorded work; not waste) | {duration(unmeasured)} | "
+        "derived from recorder | unknown |")
     out(f"| Measurement coverage | {duration(min(measured, wall))} of wall clock in recorded intervals "
         f"({share(measured)}); {len(intervals)} of {dispatch_total} dispatch(es) paired with a return; "
         f"{len(checks)} check run(s); {hook_events} hook event(s)"
         + (f" ({factory_hook_runs} hook-measured specialist run(s), {factory_hook_lead} also recorded by Lead"
            + (f"; {len(other_items)} other subagent run(s) not counted" if other_items else "") + ")"
            if hook_events else "")
-        + f"; sources present: {', '.join(sources_present)} | recorder |")
+        + f"; sources present: {', '.join(sources_present)} | recorder | - |")
     out("")
 
     out("## B. Agent activity")
@@ -1401,7 +1728,12 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             purposes = ", ".join(f"{name} {count}" for name, count in sorted(info["purposes"].items())) or "-"
             outcomes = "; ".join(clip(outcome, 60) for outcome in info["outcomes"]) or "-"
             mine = [item for item in items if item[2] == role]
-            measured_role = duration(sum(end - start for start, end, *_ in mine)) if mine else "unknown"
+            active_mine = [item for item in mine if not interruption(item)]
+            measured_role = (duration(sum(end - start for start, end, *_ in active_mine)) if active_mine
+                             else "unknown")
+            if len(active_mine) < len(mine):
+                measured_role += (f" + {len(mine) - len(active_mine)} interrupted interval(s), active portion "
+                                  "unknown")
             sources = sorted({item[3] for item in mine}) or (["recorder"] if info["dispatches"] or info["returns"]
                                                               else ["hook"])
             out(f"| {_cell(role)} | {info['dispatches']} | {info['returns']} | {measured_role} | "
@@ -1416,10 +1748,18 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
                 continue
             text = dispatch.get("summary") or "no summary recorded"
             result = returned.get("outcome") or "no outcome recorded"
-            timing = (duration(end - start) if source == "recorder"
-                      else f"{duration(end - start)} hook; Lead-recorded {duration(lead_seconds)}")
+            item = (start, end, role, source, dispatch, returned, lead_seconds)
+            if interruption(item):
+                timing = (f"{duration(end - start)} elapsed with interruption: {interruption(item)}; not active "
+                          "time, active portion unknown")
+            elif source == "recorder":
+                timing = duration(end - start)
+            else:
+                timing = f"{duration(end - start)} hook; Lead-recorded {duration(lead_seconds)}"
+            flag = (f" [possibly includes waiting: no interruption marker on an interval over "
+                    f"{duration(LONG_INTERVAL_SECONDS)}; value unchanged]" if long_unmarked(item) else "")
             out(f"- {dispatch['ts']} {role} ({dispatch.get('purpose') or 'unstated'}, {timing}): "
-                f"{clip(text, 100)} -> {clip(result, 60)}")
+                f"{clip(text, 100)} -> {clip(result, 60)}{flag}")
         for event in unmatched:
             if (event.get("role") or "unknown") in KNOWN_ROLES:
                 out(f"- {event['ts']} {event.get('role')} ({event.get('purpose') or 'unstated'}, duration "
@@ -1454,6 +1794,23 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     out(f"Engineering passes: {passes['engineer']}; QA passes: {passes['qa-engineer']}; Code Review passes: "
         f"{passes['code-reviewer']}; remediation dispatches: {remediation}; remediation cycles: {len(cycles)} (source: recorder).")
     out("")
+    if relation_notes:
+        out(f"Cycles versus remediation dispatches ({len(cycles)} cycle(s), {remediation} remediation dispatch(es)); "
+            "where they do not correspond one to one:")
+        out("")
+        for note in relation_notes:
+            out(f"- {note}")
+        out("")
+    elif cycles:
+        out("Each remediation cycle was followed by one remediation dispatch.")
+        out("")
+    if purpose_conflicts:
+        out("Purpose conflicts (the recorded purpose may not match the sequence of events; counts in B use the "
+            "recorded purpose):")
+        out("")
+        for conflict in purpose_conflicts:
+            out(f"- {conflict}")
+        out("")
     if cycles:
         reasons = {}
         for event in cycles:
@@ -1492,13 +1849,20 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
                 entry[2] += 1
         commands = {}
         for event in checks:
-            commands[(event.get("class"), event.get("command"))] = commands.get((event.get("class"), event.get("command")), 0) + 1
+            commands[event.get("command")] = commands.get(event.get("command"), 0) + 1
         skipped = sum(1 for event in checks if isinstance(event.get("counts"), dict) and event["counts"].get("skipped"))
         failing = sum(1 for event in checks if event.get("exit") != 0)
         out(f"Total runs: {len(checks)}; measured time: {duration(check_time) if check_spans else 'unknown'}; "
-            f"full-suite runs: {by_class.get('full-suite', [0])[0]}; repeated commands: "
+            f"declared full-suite runs: {by_class.get('full-suite', [0])[0]}; repeated commands: "
             f"{sum(1 for count in commands.values() if count > 1)}; failed runs (non-zero or unknown exit): {failing}; "
-            f"runs with skipped tests: {skipped}; potentially redundant runs: {len(flagged)} (see F) (source: recorder).")
+            f"runs with skipped tests: {skipped}; potentially redundant runs: {len(flagged)} (see F) (source: recorder). "
+            f"Whole-suite test runs (derived): {len(whole_suite_tests)}; E2E runs: "
+            f"{sum(1 for event in checks if _is_e2e_run(event))}; declared class and derived scope disagree: "
+            f"{len(disagreements)}; derived scope unknown: {unknown_scopes}.")
+        out("")
+        out("The derived scope is whole-suite when a suite script or runner runs without targets, targeted when it is "
+            "given targets or filters, and unknown when unsure (heuristic). Runs of the same command are "
+            "equivalent whatever class was declared.")
         out("")
         out("| Class | Runs | Time | Non-zero or unknown exit | Source |")
         out("| --- | --- | --- | --- | --- |")
@@ -1506,15 +1870,36 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             runs, total, nonzero = by_class[name]
             out(f"| {name} | {runs} | {duration(total)} | {nonzero} | recorder |")
         out("")
-        out("| Start | Role | Class | Command | Time | Exit | Counts (pass/fail/skip) | Tree vs previous equivalent run |")
-        out("| --- | --- | --- | --- | --- | --- | --- | --- |")
+        out("| Start | Role | Class (declared) | Scope (derived) | Command | Time | Exit | Counts (pass/fail/skip) | "
+            "Tree vs previous equivalent run |")
+        out("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
         for event, relation, seconds_taken in check_rows:
             counts = event.get("counts")
             count_text = (f"{counts.get('passed')}/{counts.get('failed')}/{counts.get('skipped')} ({counts.get('runner')})"
                           if isinstance(counts, dict) else "unknown")
             exit_text = event.get("exit") if event.get("outcome") in (None, "completed") else f"{event.get('exit')} ({event.get('outcome')})"
-            out(f"| {event['ts']} | {_cell(event.get('role'))} | {_cell(event.get('class'))} | `{_cell(event.get('command'))}` | "
+            scope = scopes[event["id"]] + (" (disagrees with declared)" if event["id"] in disagreement_ids else "")
+            out(f"| {event['ts']} | {_cell(event.get('role'))} | {_cell(event.get('class'))} | {scope} | "
+                f"`{_cell(event.get('command'))}` | "
                 f"{duration(seconds_taken)} | {_cell(exit_text)} | {count_text} | {relation} |")
+        if disagreements or mixed_classes:
+            out("")
+            out("Declared class and derived scope (the declared class is kept as recorded):")
+            out("")
+            for command, declared in sorted(mixed_classes.items(), key=lambda item: str(item[0])):
+                out(f"- `{_cell(command)}` was recorded under more than one declared class ("
+                    + ", ".join(f"{name} {count}" for name, count in sorted(declared.items()))
+                    + f"); derived scope: {check_scope(command)}.")
+            grouped = {}
+            for event in disagreements:
+                grouped.setdefault((event.get("command"), event.get("class")), []).append(event)
+            for (command, declared), group in sorted(grouped.items(), key=lambda item: (str(item[0][0]), str(item[0][1]))):
+                out(f"- `{_cell(command)}` declared {declared} in {len(group)} run(s) but its derived scope is "
+                    f"{scopes[group[0]['id']]} (at {', '.join(event['ts'] for event in group)}).")
+    elif telemetry_missing:
+        out(f"Check telemetry missing: {len(checker_returns)} Engineer or QA return(s) were recorded, but no check "
+            "runs were recorded through `factory_events.py run`. Check time, counts and repetition are unknown, "
+            "not zero.")
     else:
         out("No check runs were recorded through `factory_events.py run`. Check time and counts are unknown.")
     out("")
@@ -1533,6 +1918,7 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     session_resumes = [event for event in ordered if event.get("type") == "session-resume"
                        and event["id"] not in anomalous]  # a clock anomaly is not an interruption
     interrupted = [event for event in checks if event.get("outcome") == "interrupted"]
+    interrupted_returns = [event for event in ordered if event.get("type") == "return" and event.get("interrupted")]
     tooling = [event for event in cycles if event.get("reason") == "tooling-failure"]
     not_started = [event for event in checks if event.get("outcome") == "not-started"]
 
@@ -1550,8 +1936,9 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     out(f"| Owner interventions (checkpoint, owner resume) | {len(lifecycle)} | "
         f"{len(lifecycle) - len(resumes)} checkpoint(s), {len(resumes)} resume(s); recorded waiting "
         f"{duration(owner_wait) if waits else 'unknown'} |")
-    out(f"| Interruptions (session resumes, interrupted checks, dispatches without return) | "
-        f"{len(session_resumes) + len(interrupted) + len(unmatched)} | {_cell(at(session_resumes + interrupted + unmatched))} |")
+    out(f"| Interruptions (session resumes, interrupted checks, returns marked interrupted, dispatches without "
+        f"return) | {len(session_resumes) + len(interrupted) + len(interrupted_returns) + len(unmatched)} | "
+        f"{_cell(at(session_resumes + interrupted + interrupted_returns + unmatched))} |")
     out(f"| Environment or tooling problems (tooling-failure cycles, checks that could not start) | "
         f"{len(tooling) + len(not_started)} | {_cell(at(tooling + not_started))} |")
     out("")
@@ -1561,12 +1948,15 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     out("## F. Potential improvements")
     out("")
     bottlenecks = []
-    if items:
-        start, end, role, source, dispatch, _, _ = max(items, key=lambda item: item[1] - item[0])
+    if active_items:  # interrupted intervals are not work time; they are listed in A and B
+        longest = max(active_items, key=lambda item: item[1] - item[0])
+        start, end, role, source, dispatch, _, _ = longest
         where = (f"dispatched at {dispatch['ts']}" if dispatch is not None
                  else f"started at {stamp(t0 + timedelta(seconds=start))}")
         bottlenecks.append(f"Longest recorded work item: {role} {where}, {duration(end - start)}"
-                           f"{', hook-measured' if source == 'hook' else ''} ({share(end - start)}).")
+                           f"{', hook-measured' if source == 'hook' else ''} ({share(end - start)})"
+                           + ("; possibly includes waiting (no interruption marker)" if long_unmarked(longest) else "")
+                           + ".")
     if check_spans:
         slowest = max((row for row in check_rows if row[2] is not None), key=lambda row: row[2])
         bottlenecks.append(f"Automated checks took {duration(check_time)} ({share(check_time)}); slowest run "
@@ -1587,7 +1977,11 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     for item in [_cycle_line(event) for event in suspected] or ["None recorded."]:
         out(f"- {item}")
     out("")
-    investigations = list(flags)
+    investigations = [f"{role} interval dispatched at {dispatch['ts']} lasted {duration(end - start)} with no "
+                      f"interruption marker; over {duration(LONG_INTERVAL_SECONDS)}, it possibly includes waiting "
+                      "(a usage limit, session end or owner wait). The value is reported unchanged; if it was "
+                      "interrupted, record the return with `--interrupted`."
+                      for start, end, role, source, dispatch, returned, _ in long_items] + list(flags)
     if wall > 0 and unmeasured / wall > 0.5:
         investigations.append(f"Unmeasured time is {duration(unmeasured)} ({share(unmeasured)}); check whether "
                               "recording points were skipped.")
@@ -1612,6 +2006,16 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         limitations.append(f"{duplicates} duplicate event id(s) were counted once.")
     if invalid:
         limitations.append(f"{invalid} unreadable or invalid event line(s) were ignored.")
+    if unrecognised:
+        limitations.append(f"{sum(unrecognised.values())} event(s) of a type this version does not recognise were "
+                           "ignored (" + ", ".join(f"{name} {count}" for name, count in sorted(unrecognised.items()))
+                           + "); values that depend on them are not reported.")
+    if interrupted_items:
+        limitations.append(f"{len(interrupted_items)} specialist interval(s) were marked interrupted; they are shown "
+                           "as elapsed time with interruption and their active portion is unknown.")
+    if long_items:
+        limitations.append(f"{len(long_items)} unmarked interval(s) over {duration(LONG_INTERVAL_SECONDS)} may include "
+                           "waiting; they are flagged in B and F and their values are unchanged.")
     for item in limitations:
         out(f"- {item}")
     out("")
@@ -1631,12 +2035,86 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             "reasons": reasons,
             "check_time": check_time if check_spans else None,
             "full_suites": sum(1 for event in checks if event.get("class") == "full-suite") if checks else None,
+            # unknown, not zero, when no check run has a known derived scope
+            "whole_suites": len(whole_suite_tests) if checks and unknown_scopes < len(checks) else None,
+            "e2e": sum(1 for event in checks if _is_e2e_run(event)) if checks else None,
+            "telemetry_missing": telemetry_missing,
+            "unrecognised": sum(unrecognised.values()),
             "owner": len(lifecycle) if lead or lifecycle else None,
             "owner_wait": owner_wait,
             "duplicates": duplicates,
             "invalid": invalid,
         })
     return "\n".join(lines)
+
+
+def _cycles_and_dispatches(ordered):
+    """Relate remediation cycles to remediation dispatches in event order. Returns (notes, conflicts):
+    notes explain where cycles and remediation dispatches do not correspond one to one; conflicts are
+    possible repeats recorded as initial work: an `initial` dispatch to a role whose previous dispatch
+    (at an earlier, different time) was followed by a cycle or a remediation dispatch, unless the
+    role's most recent return before it was marked interrupted (a continuation). Successive `initial`
+    parts or reviews with no rework between them, and parallel dispatches, are not conflicts."""
+    groups, orphans, conflicts, dispatches, last_return = [], [], [], {}, {}
+    current = rework = None  # rework: last cycle or remediation dispatch, as (index, event)
+    for index, event in enumerate(ordered):
+        if event.get("type") == "cycle":
+            if current is None or current["dispatches"]:
+                current = {"cycles": [], "dispatches": []}
+                groups.append(current)
+            current["cycles"].append(event)
+            rework = (index, event)
+        elif event.get("type") == "return":
+            last_return[event.get("role") or "unknown"] = event
+        elif event.get("type") == "dispatch":
+            role = event.get("role") or "unknown"
+            earlier = [item for item in dispatches.get(role, ()) if item[1]["_at"] < event["_at"]]
+            previous = earlier[-1] if earlier else None
+            returned = last_return.get(role)
+            if (event.get("purpose") == "initial" and previous is not None and rework is not None
+                    and rework[0] > previous[0] and not (returned is not None and returned.get("interrupted"))):
+                last = rework[1]
+                after = (f"the {last.get('reason') or 'unknown'} cycle at {last['ts']}" if last.get("type") == "cycle"
+                         else f"the remediation dispatch to {last.get('role') or 'unknown'} at {last['ts']}")
+                conflicts.append(f"{event['ts']} {role} dispatch recorded `initial` after {after}, and {role} was "
+                                 f"previously dispatched at {previous[1]['ts']}: possibly a re-review or rework; "
+                                 "record those as `verification` or `remediation`.")
+            if current is None:
+                if event.get("purpose") == "remediation":
+                    orphans.append(event)
+            else:
+                current["dispatches"].append(event)
+            dispatches.setdefault(role, []).append((index, event))
+            if event.get("purpose") == "remediation":
+                rework = (index, event)
+    notes = []
+    for group in groups:
+        cycles = group["cycles"]
+        remediations = [event for event in group["dispatches"] if event.get("purpose") == "remediation"]
+        reasons = ", ".join(event.get("reason") or "unknown" for event in cycles)
+        if len(cycles) == 1:
+            what = f"The {reasons} cycle at {cycles[0]['ts']}"
+        else:
+            when = (cycles[0]["ts"] if cycles[0]["ts"] == cycles[-1]["ts"]
+                    else f"{cycles[0]['ts']} to {cycles[-1]['ts']}")
+            what = f"{len(cycles)} cycles recorded together at {when} ({reasons})"
+        if not remediations:
+            following = group["dispatches"][0] if group["dispatches"] else None
+            notes.append(f"{what} had no remediation dispatch before the next cycle"
+                         + (f"; the next dispatch was {following.get('role') or 'unknown'} recorded "
+                            f"`{following.get('purpose') or 'unstated'}` at {following['ts']}." if following
+                            else "; no dispatch was recorded after it."))
+        elif len(remediations) == 1 and len(cycles) > 1:
+            notes.append(f"{what} were addressed together by one remediation dispatch "
+                         f"({remediations[0].get('role') or 'unknown'} at {remediations[0]['ts']}).")
+        elif len(remediations) != len(cycles):
+            notes.append(f"{what} {'was' if len(cycles) == 1 else 'were'} followed by {len(remediations)} "
+                         f"remediation dispatch(es) (" + ", ".join(
+                             f"{event.get('role') or 'unknown'} at {event['ts']}" for event in remediations) + ").")
+    for event in orphans:
+        notes.append(f"The remediation dispatch to {event.get('role') or 'unknown'} at {event['ts']} has no "
+                     "recorded cycle before it.")
+    return notes, conflicts
 
 
 def _cycle_line(event):
@@ -1674,7 +2152,9 @@ SUMMARY_MEASURES = (  # key, label, kind
     ("review", "Code Review passes", "count"),
     ("cycles", "Remediation cycles", "count"),
     ("check_time", "Automated check time", "time"),
-    ("full_suites", "Full-suite runs", "count"),
+    ("full_suites", "Full-suite runs (declared class)", "count"),
+    ("whole_suites", "Whole-suite test runs (derived)", "count"),
+    ("e2e", "E2E runs", "count"),
     ("owner", "Recorded owner interventions (checkpoints and resumes)", "count"),
     ("owner_wait", "Recorded owner waiting", "time"),
 )
@@ -1791,6 +2271,15 @@ def build_summary(root, files, problems, generated):
     else:
         out("No remediation cycles were recorded.")
     out("")
+    out("## Check telemetry missing")
+    out("")
+    missing = [story for story, measures in stories if measures["telemetry_missing"]]
+    if missing:
+        out("These stories have Engineer or QA returns but no recorded check runs; their check time and counts "
+            "are unknown, not zero: " + ", ".join(f"`{story}`" for story in missing) + ".")
+    else:
+        out("None: every story with Engineer or QA returns has recorded check runs.")
+    out("")
     out("## Stories")
     out("")
     out("| Story | " + " | ".join(label.split(" (")[0] for _, label, _ in SUMMARY_MEASURES) + " |")
@@ -1807,6 +2296,13 @@ def build_summary(root, files, problems, generated):
         notes.append(f"{duplicates} duplicate event id(s) were counted once.")
     if invalid:
         notes.append(f"{invalid} unreadable or invalid event line(s) were ignored.")
+    unrecognised = sum(measures["unrecognised"] for _, measures in stories)
+    if unrecognised:
+        notes.append(f"{unrecognised} event(s) of an unrecognised type were ignored.")
+    notes.append("Whole-suite test runs are derived from each command (heuristic; unknown scopes are not counted, "
+                 "and a story whose check runs all have an unknown scope is unknown); full-suite runs use the class "
+                 "declared when the check was run. E2E runs are heuristic: test runs declared e2e or whose command "
+                 "names e2e, Playwright or Cypress.")
     notes.append("Stories still in progress are included, so their partial durations and counts (including zero "
                  "passes for roles not yet reached) affect the averages.")
     notes.append("Only recorded events are counted; see each story's execution report for its own limitations. "
@@ -1861,6 +2357,9 @@ def _parser():
     record_parser.add_argument("--outcome")
     record_parser.add_argument("--reason")
     record_parser.add_argument("--basis", help="for a cycle: observed (confirmed) or suspected cause")
+    record_parser.add_argument("--interrupted", nargs="?", const="unknown",
+                               help="for a return: usage-limit, session-end or unknown, when the interval was "
+                                    "interrupted")
     record_parser.add_argument("--story", help="<feature>/us-NNN, us-NNN, or specs/<feature>/stories/us-NNN")
     record_parser.add_argument("--provider", help="claude or copilot")
     record_parser.add_argument("--session")
