@@ -52,10 +52,10 @@ Each story ends at its own owner-acceptance checkpoint. Mark a task complete onl
 
 ## US-003 - Multi-story Factory Retro (Low)
 
-- [ ] T018 Rewrite `factory-source/shared/skills/factory-retro/SKILL.md` for FR-017 to FR-021. Regenerate and sync the copies.
-- [ ] T019 Update `tests/unit/test_factory_retro_skill.py`.
-- [ ] T020 Run the retro on the three Lyniq records, which are read-only. Verify that the Lyniq status and hashes are unchanged, and check the findings against SC-005.
-- [ ] T021 Run QA and Code Review, correct the blocking findings, and record the checkpoint.
+- [x] T018 Rewrite `factory-source/shared/skills/factory-retro/SKILL.md` for FR-017 to FR-021. Regenerate and sync the copies.
+- [x] T019 Update `tests/unit/test_factory_retro_skill.py`.
+- [x] T020 Run the retro on the three Lyniq records, which are read-only. Verify that the Lyniq status and hashes are unchanged, and check the findings against SC-005.
+- [x] T021 Run QA and Code Review, correct the blocking findings, and record the checkpoint.
 
 ## US-004 - Analytics accuracy (Medium)
 
