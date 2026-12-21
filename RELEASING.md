@@ -34,6 +34,33 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.7.0 Release Notes
+
+- Stages verification by risk (Feature 026) for Copilot and Claude Code. Engineer runs focused checks while implementing and the broader required verification once, on the delivered tree, when the story is complete. Remediation reruns affected checks, with broader suites only when the change, an earlier failure or the risk justifies them. At readiness every required result must be newer than the code it covers. There is no cap on full-suite runs, and stronger project rules prevail.
+- Engineer checks user-facing work against the plan's interaction expectations before the first handoff. QA and Code Review label each finding blocking or non-blocking. Severity decides; a non-blocking finding never starts a remediation cycle on its own, and a blocking in-scope finding is corrected whatever its origin.
+- The readiness check gains a read-only `browser-tools` line: INFO when configured, NOT VERIFIED otherwise, never FAIL.
+- Factory Retro now analyses several stories at once, ranks recommendations, and says when recurrence cannot be assessed.
+- Execution reports are more accurate. `record return --interrupted` marks interrupted intervals; durations show their kind; check scope is derived from the command; missing check telemetry is disclosed instead of shown as zero; cycle and dispatch counts are explained; and the Lead profiles define the dispatch purposes. Older records still report.
+- When browser tools are not configured, Factory Lead tells the owner once and runs the UX review as a declared LIMITED review, rather than re-dispatching it through another agent.
+- Run `specfactory refresh` to upgrade. Customized managed files, including the shared policy, profiles, skills and scripts, are kept unless you select them, so they won't have the new instructions.
+- These are agent instructions, not runtime enforcement. No live Copilot runtime was exercised. Claude Code live runs were limited to single-turn decision exercises and the retro, so full Lead-to-Engineer delivery under the new rules, and Lead recording `--interrupted`, were not observed live. The readiness check cannot see user-level browser configuration.
+- Check scope and E2E counts are heuristics that report unknown when unclear. Running separate unit, integration and E2E whole suites once each in one pass is still counted as several full-suite runs and may be flagged as potentially redundant.
+
+### Candidate Verification
+
+- The candidate was built and tested from commit `7e6150a`. The release commit differs from it only in this file, which is not packaged.
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 1015 tests, 7 skipped, exit 0, on a clean LF checkout at a path without spaces, so the distribution tests ran.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check bdb033f HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- The candidate wheel and sdist have 48 and 49 files, matching the tests' allowlists. They contain no tests, specs, release notes or local paths. All 38 bundled assets are byte-identical to their source files, and the bundle marker is `specfactory-0.7.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Installed the published v0.6.0 wheel in disposable Spec Kit projects for Copilot, Claude and both, then ran one confirmed v0.7.0 `refresh`. In each case the managed files matched a fresh v0.7.0 install (20, 19 and 35 files). The constitution, `.claude/settings.json` and `.claude/settings.local.json` were unchanged, and readiness exited 0. Refresh keeping customized profiles was not re-checked for this candidate.
+- SHA-256 wheel: `3d913169939068774833d2c380a11bac510f6546a4785465d69adfd84bf2fe53`.
+- SHA-256 sdist: `44029e41261f6ef4349c14a5d5e0405bf83596c241b99756c764323641832ebd`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 026 QA and Code Review — **PASS** or **PASS WITH FINDINGS** for all four stories, after corrections where needed, with no blocking findings open. The owner accepted all four stories, with the unverified behaviour disclosed.
+
 ## v0.6.0 Release Notes
 
 - Adds execution analytics (Feature 025) for Copilot and Claude Code. Factory Lead records dispatches, returns and rework cycles, and writes `execution-report.md` at story readiness without being asked. Unmeasured values are reported as unknown, never estimated.
