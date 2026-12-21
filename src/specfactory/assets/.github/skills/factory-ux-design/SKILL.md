@@ -37,6 +37,7 @@ Keep it proportionate. A few lines are enough for a simple feature; leave out an
 - **Forms, editing, and saving**: what is asked, when it is checked, how users know it was saved, and how unsaved work is protected
 - **States**: empty, loading, success, error, and recovery
 - **Accessibility**: labels, keyboard path, focus, contrast, and the viewport sizes that matter
+- **Acceptance-critical interaction expectations**: a short list of the interactions the story must get right, which Factory Lead records in `plan.md` and passes to Engineer to exercise before handoff, such as Back keeping the user's place, a confirmation before unsaved work is lost, or where focus goes after saving
 - **Reused patterns**
 - **Guideline deviations**, each with its reason. A material deviation needs owner approval.
 - **Trade-offs**: where the simplest technical option would harm the experience, what it costs users and what you recommend

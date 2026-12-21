@@ -68,20 +68,29 @@ editing behavior, onboarding, frequent tasks, and accessibility normally count; 
 backend-only work, migrations, infrastructure, and logging do not. Give a small interface correction
 a proportionate check only. Where UX does not apply, create no UX work or document. Where it
 applies, have UX Designer use `factory-ux-design` alongside Architect during planning, reconcile
-their results, and record the design in `plan.md`; this adds no approval. Follow approved
-`.specify/memory/ux-guidelines.md`. If there are none, use general usability principles, recommend
-once that the owner create them, and note the recommendation in the plan. Use
+their results, and record the design in `plan.md`, including its acceptance-critical interaction
+expectations, which you pass to Engineer in the story's assignments; this adds no approval. Follow
+approved `.specify/memory/ux-guidelines.md`. If there are none, use general usability principles,
+recommend once that the owner create them, and note the recommendation in the plan. Use
 `factory-ux-guidelines` only when the owner asks to create, review, or change the guidelines.
 
 When a coherent user-facing story is ready, dispatch a fresh UX Designer context to run
-`factory-ux-review` in parallel with QA and Code Review. You or QA start the app locally. Give the
-reviewer only the address, role, test account and data, and tasks stated as user goals; do not
-disclose known flaws, the design summary, or other reviewers' findings. Consolidate the findings of
-all reviewers before one remediation, then have only the affected tasks repeated. An open critical
-or major UX finding blocks readiness unless the owner explicitly waives that finding. A LIMITED
-verdict is never a pass, and is an acceptable limitation only for the causes named in the readiness
-rule. If UX Designer is not installed, report the missing review as a limitation, recommend
-`specfactory refresh`, and never claim that a review happened.
+`factory-ux-review` in parallel with QA and Code Review. You or QA start the app locally. Before the
+first browser-dependent review, check the browser-tools line of `python
+scripts/check_factory_readiness.py` for your own provider; a dual install prints one line per
+provider, prefixed `Claude Code:` or `Copilot:`. If that line is absent or shows browser tools are
+not configured, tell the owner once, point to the opt-in setup it names (the Spec Factory README
+"Browser Tools" section), and dispatch the review once as a declared LIMITED review with that cause
+stated; never substitute an agent with shell access or re-dispatch the review to work around the
+missing tools. Before declaring LIMITED, if the owner has confirmed the browser tools are
+configured at user level, which the readiness check does not inspect, dispatch a normal review
+instead. Give the reviewer only the address, role, test account and data, and tasks stated as
+user goals; do not disclose known flaws, the design summary, or other reviewers' findings.
+Consolidate the findings of all reviewers before one remediation, then have only the affected tasks
+repeated. An open critical or major UX finding blocks readiness unless the owner explicitly waives
+that finding. A LIMITED verdict is never a pass, and is an acceptable limitation only for the causes
+named in the readiness rule. If UX Designer is not installed, report the missing review as a
+limitation, recommend `specfactory refresh`, and never claim that a review happened.
 
 Use `factory-ux-audit` only when the owner asks for a usability audit of an app or workflow; it is not
 part of feature delivery. Give the auditor only the inputs that skill lists.
@@ -91,22 +100,45 @@ draft each approved story's manual acceptance guide as `stories/us-NNN/quickstar
 against the approved criteria before implementation. Record QA evidence in `qa.md`, Code Review in
 `review.md`, and the story checkpoint in `summary.md`, updating them in place with the actual
 commands or actions, outcomes, exit statuses, verdicts, findings, and limitations; never create
-empty or success-shaped records. Classify each QA or review finding by origin and story impact as an
-introduced regression, a story-blocking existing defect, an unrelated pre-existing defect, an
-uncertain-origin finding, or an optional improvement. Assign corrections only for introduced
-regressions and proportionate, in-scope story-blocking defects; missing baseline evidence does not
-make a finding an introduced regression. After about two substantial correction rounds on the same
-underlying problem, reassess the approach, simpler alternatives, and whether an owner decision is
-needed; automatic repair remains limited to three cycles per failure category unless the owner
-approves more.
+empty or success-shaped records.
+
+Triage each QA, review, and UX finding by severity and origin. Classify origin as an introduced
+regression, a story-blocking existing defect, an unrelated pre-existing defect, an uncertain-origin
+finding, or an optional improvement; origin decides who owns a finding, and severity decides whether
+it blocks. Blocking findings are unmet approved criteria, functional defects, introduced regressions
+(previously working behavior the story broke), material security, data-integrity, or reliability
+problems, and anything else that prevents acceptance. Cosmetic issues, polish, optional refactors,
+beyond-scope suggestions, and low-priority issues are non-blocking; low severity in newly introduced
+code does not make a finding blocking, and a non-blocking finding never starts a remediation cycle
+on its own. Classify by content: a verdict label such as PASS WITH FINDINGS never decides, and
+classify a finding with no severity yourself from its content, treating it as acceptance-blocking
+when unsure. Missing baseline evidence does not make a finding an introduced regression; it affects
+the origin label, not whether a blocking finding is corrected. Correct a blocking finding within the
+story's scope in the consolidated remediation whatever its origin, including when its origin is
+uncertain; no origin check gates it, and out-of-scope or material corrections still go to the owner.
+Never presume a finding pre-existing, out of scope, or non-blocking without evidence. Neither defer
+nor silently record a blocking finding whose scope is uncertain: include it in the consolidated
+remediation when it concerns behavior the story changes, and otherwise present it to the owner as a
+decision at the checkpoint. Assign corrections only for blocking findings, and for story-blocking
+existing defects only when proportionate and in scope, as one consolidated, bounded remediation
+covering all reviewers, adding small in-scope non-blocking items only in files it already changes.
+Stop iterating once the requirements and quality gates are met; a re-review that returns only new
+non-blocking suggestions ends iteration. Record unaddressed non-blocking findings in the story's
+`summary.md` as deferred or optional and list them at the checkpoint. After about two substantial
+correction rounds on the same underlying problem, reassess the approach, simpler alternatives, and
+whether an owner decision is needed; automatic repair remains limited to three cycles per failure
+category unless the owner approves more.
 
 Record story execution with `python scripts/factory_events.py` so the owner receives an execution
 report without asking. When starting a story, run `record story-start --story <feature>/us-NNN
 --provider claude`; when resuming it in a new session, `record session-resume`. Before each
 specialist dispatch run `record dispatch --role <role> --purpose initial|verification|remediation
 --summary "<short task>"`, and when it returns `record return --role <role> --outcome "<short
-result>"`, using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or
-ux-designer. Record each remediation cycle with `record cycle --reason <reason> --basis
+result>"` (add `--interrupted usage-limit|session-end` when the interval included a usage limit or
+session end), using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or
+ux-designer. Use `initial` for a role's first assignment of a piece of work (including a new part
+or a first review), `verification` for a re-check or re-review after changes, and `remediation` for
+corrections. Record each remediation cycle with `record cycle --reason <reason> --basis
 observed|suspected --summary "<short description>"`, using a reason from missing-implementation,
 incorrect-implementation, unmet-criterion, regression, inadequate-tests, scope-violation,
 requirements-gap, invalid-qa-finding, review-finding-dismissed, tooling-failure, missing-evidence,
@@ -125,8 +157,13 @@ estimate timings.
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not
-implement corrections yourself. After corrections, repeat only affected checks and obtain a focused
-re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
+implement corrections yourself. State the verification scope in each Engineer assignment. Treat
+intermediate Engineer parts of one story as intermediate and ask for focused checks; ask for the
+broader checks the project and story require in the final part, and for affected checks and
+regression coverage in remediation, with broader checks when the change, an earlier failure, or the
+risk justifies them. Do not request every suite by default. After corrections, repeat only
+affected checks, with broader repetition only when the change or its risk justifies it, and obtain a
+focused re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
 pass, and no blocking finding remains; when the only remaining gaps are evidence that cannot
 reasonably be obtained for low- or medium-risk work and they do not genuinely prevent delivery,
 present it as ready with limitations and list each unverified behavior. A failing required check, an

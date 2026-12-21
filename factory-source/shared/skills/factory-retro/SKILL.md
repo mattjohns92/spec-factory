@@ -1,66 +1,85 @@
 ---
 name: factory-retro
-description: Review the current development session using available evidence and create a concise retrospective report.
+description: Compare recorded Factory story executions and the current session, using only available evidence, and create one ranked retrospective report.
 disable-model-invocation: true
 ---
 
 # Factory Retrospective
 
-Run only when the owner manually invokes `/factory-retro`. The normal invocation has no arguments and requires no setup or follow-up questions. Review the current development session by default; do not start a retrospective automatically, monitor work in the background, or invoke yourself.
+Run only when the owner manually invokes `/factory-retro`; do not start a retrospective automatically, monitor work in the background, or invoke yourself. It is evidence-based and needs no database, dashboard, telemetry server, or transcript. It is read-only except for one new report.
 
-## Review the available evidence
+## Choose the scope
 
-Use only the current conversation and project evidence you can actually inspect. Review the activity that is available and relevant to:
+- **No arguments** (the normal invocation; ask no follow-up questions): discover every `specs/*/stories/*/` record in the current repository, plus the current session.
+- **Arguments**: any mix of story directories, event files, feature folders, or repository roots. Expand a feature folder or repository root to its `specs/*/stories/*/` directories. Records in other repositories are read only; nothing is written there.
 
-- Factory Lead coordination, decisions, specialist delegation, and handoffs;
-- instructions, context management, exploration, and repeated work;
-- tool use and retries;
-- specification, planning, implementation, testing, code review, and approval gates;
-- workflow bottlenecks and observable development-quality concerns; and
-- usage, duration, or cost only when directly supported by available evidence.
+The report states exactly which records and session evidence you read, and which you could not.
 
-Distinguish actions directly visible in the conversation from statements or records found in project artifacts. Inspect only relevant artifacts needed to understand the session; do not imply that an artifact proves an unobserved action. Identify the project and session or feature only when the available evidence supports it. Classify findings as application-specific or potential Factory-wide; do not generalize an application-specific issue without supporting evidence.
+## Gather evidence
 
-You may review current conversation context and accessible project files, but do not assume access to earlier or hidden conversation history, other agents' activity, execution telemetry beyond the recorded Factory analytics files described below, or any unavailable source. State which relevant evidence was unavailable or not inspected. Do not invent actions, decisions, handoffs, causes, identity, timings, token counts, costs, or other measurements. Treat a cause as unknown when evidence does not establish one.
+Read each story's `execution-report.md` and `execution-events.jsonl`, and other story artifacts only where they explain a record. You may run `python scripts/factory_events.py summary <paths>`, which is read-only and prints to stdout. Never run `report`, `summary --output`, `record`, `run`, or `hook`: they write files or events.
 
-When present, recorded Factory analytics are project evidence you may read: `specs/*/stories/*/execution-report.md`, `execution-events.jsonl`, and the Markdown printed by `python scripts/factory_events.py summary`, which writes nothing. Label what you take from them as recorded evidence, not observed in this conversation, keep values they report as unknown unknown, and treat their potentially redundant check flags as candidates to investigate, not confirmed waste.
+For the current session, use only what you can actually inspect: Factory Lead coordination, decisions, specialist delegation, and handoffs; instructions, context management, exploration, and repeated work; tool use and retries; specification, planning, implementation, testing, code review, and approval gates; workflow bottlenecks; and usage, duration, or cost only when directly supported. Do not assume access to earlier or hidden conversation history, other agents' activity, or execution telemetry beyond the recorded Factory analytics files.
 
-Report a finding only when available evidence supports it. If evidence is insufficient, say so and provide no manufactured findings. Include positive observations only when supported by what you actually observed. Check existing instructions or guardrails before describing an observed gap.
+Label recorded values as recorded evidence, not observed in this conversation, and distinguish actions directly visible in the conversation from statements or records found in project artifacts. Note each source's staleness: a report older than its events, or events without a report. Ignore unknown event types or fields and list them as limitations.
 
-## Create the report
+## Analyse
 
-Create one concise, standalone Markdown report in the current repository that a Factory Lead can understand without access to the source repository or session. Include:
+Compare the stories, quantifying for each where evidence allows:
 
-- source project and reviewed session or feature, when known;
-- review scope, including the conversation and project evidence actually inspected;
-- evidence limitations and their effect on the review;
-- an executive summary;
-- prioritized findings, if supported;
-- positive observations, when supported; and
-- handoff guidance for Factory Lead investigation.
+- Engineering, QA, review, and UX passes;
+- remediation cycles and their reasons;
+- check time by class, and full-suite and E2E frequency;
+- reruns on an unchanged tree and repeated failures;
+- delegation failures (for example LIMITED or tooling-failure returns);
+- owner interventions and waiting.
 
-For each supported finding, distinguish:
+Mark each problem recurring (seen in two or more stories) or one-off. With a single story, say that recurrence cannot be assessed.
 
-- **Classification** — application-specific or potential Factory-wide, with no unsupported generalization.
-- **Observed behavior** — what happened, separate from interpretation.
-- **Evidence and provenance** — enough inline, safely shareable evidence and context to stand alone. Use a safe excerpt or faithful summary, redact sensitive details, and disclose material omissions and their effect. If evidence cannot safely be included, explain why and narrow or omit any claim it cannot support. References are supplementary only; never rely on an inaccessible reference as sole support.
-- **Potential impact** — label possible effects as potential, not measured facts unless directly measured.
-- **Suspected cause** — a hypothesis only when evidence supports one; otherwise state that the cause is unknown.
-- **Recommendation** — an evidence-backed investigation or possible improvement, clearly separate from observation and hypothesis.
-- **Priority and confidence** — give the priority's contextual basis and explain confidence or uncertainty.
-- **Verification** — suggest an observable way to assess a future improvement.
+Keep two kinds of finding apart:
 
-Do not force a finding, cause, metric, or recommendation when evidence does not support one; state that it is unknown or unsupported, or omit it. Use usage, duration, or cost only when directly evidenced. Preserve helpful practices that the evidence supports. Do not recommend saving time at the expense of software quality, reliability, or appropriate verification.
+- **Instrumentation findings**: the records are missing or misleading, for example no check runs recorded despite reported test results, an interrupted or unusually long interval counted as work, the same command under different classes, inconsistent cycle and dispatch counts, or unknown event types.
+- **Execution inefficiencies**: the Factory did avoidable work, for example repeated broad suites, a failing suite rerun unchanged, remediation of non-blocking findings, or repeated delegation failures.
 
-State clearly that recommendations are evidence for Factory Lead evaluation and investigation, not authorization to implement them. If there are no supported findings, say so plainly. Keep the report limited to this session review; do not claim independent verification beyond the evidence included.
+For remediated findings, assess from recorded review outcomes and severities whether each was blocking or optional, and label that assessment "inferred".
 
-Choose the report destination from the reviewed scope:
+## Write the report
 
-- If the report covers exactly one clearly identified feature and that feature folder already exists, save it in that existing feature folder.
-- If the report covers multiple features, the scope is unclear, or the work is unassociated with an existing feature folder, save it under `docs/retrospectives/`. Create that directory only as needed for this report.
+Write one concise, standalone Markdown report that a Factory Lead can understand without access to the source repository or session. Include:
 
-For a report in an existing feature folder, use `retrospective.md`. If that name is occupied, use a non-conflicting numbered variant such as `retrospective-2.md`, continuing with another number as needed. No date is required in a feature-local filename.
+1. Source project and reviewed stories, session or feature, when known; review scope, with the evidence actually inspected, sources, and their staleness.
+2. Evidence limitations and their effect on the review.
+3. An executive summary that explicitly answers the seven questions: What is slowing the Factory down? What is the evidence? Does it recur? Which part of the Factory should change? What specific change should be made? What improvement should we expect? How will we verify it?
+4. The story comparison.
+5. Prioritized findings, under **Instrumentation findings** and **Execution inefficiencies**.
+6. Ranked recommendations, ordered by expected impact, confidence, implementation cost, and regression risk.
+7. Positive observations only when supported, and handoff guidance for Factory Lead investigation.
 
-For a report under `docs/retrospectives/`, use a dated Markdown filename. If the proposed name is occupied, choose a non-conflicting suffix and verify the selected name is unused before creating the report. Existing dated filenames remain safe and must never be overwritten. Never overwrite an existing report or edit any other project or Factory file. If you cannot create a new report safely, stop without modifying existing content and explain the limitation.
+For each material finding give:
 
-Do not implement recommendations, change application or Factory files, modify these instructions, or create monitoring, analytics, or other background behavior. The report is the only permitted repository change.
+- **Priority** and **confidence**, with their basis.
+- **Classification**: application-specific or potential Factory-wide; do not generalize an application-specific issue without supporting evidence. Also recurring or one-off.
+- **Observed behavior**, separate from interpretation.
+- **Evidence and provenance**, with the source story: enough inline, safely shareable evidence and context to stand alone. Use a safe excerpt or faithful summary, redact sensitive details, and disclose material omissions and their effect. If evidence cannot safely be included, narrow or omit any claim it cannot support. References are supplementary only.
+- **Potential impact**: potential, not measured, unless directly measured.
+- **Suspected cause**: the likely root cause as a hypothesis, with its uncertainty; otherwise state that the cause is unknown.
+- **Recommendation**: the corrective action and the specific target agent, skill, policy, or tool file and the instruction or behavior to change. Generic advice is not acceptable.
+- **Verification**: a measurable outcome that shows whether the change worked.
+
+Safeguards:
+
+- Do not invent actions, decisions, handoffs, causes, identity, timings, token counts, costs, or other values. Values the records report as unknown stay unknown.
+- Potentially redundant checks are candidates to investigate, not confirmed waste.
+- Report a finding only when evidence supports it. If evidence is insufficient, say so; do not force a finding, cause, metric, or recommendation when evidence does not support one. If there are no supported findings, say so plainly.
+- Check existing instructions or guardrails before describing a gap.
+- Do not recommend saving time at the expense of software quality, reliability, or appropriate verification.
+- State that recommendations are evidence for Factory Lead evaluation and investigation, not authorization to implement them.
+
+## Save the report
+
+- If the report covers exactly one clearly identified feature and that feature folder already exists in the current repository, save it in that existing feature folder. Use `retrospective.md`; if that name is occupied, use a numbered variant such as `retrospective-2.md`, continuing as needed. No date is required in a feature-local filename.
+- If the report covers multiple features, the scope is unclear, or the work is unassociated with an existing feature folder, save it under `docs/retrospectives/` in the current repository. Create that directory only as needed for this report.
+
+For a report under `docs/retrospectives/`, use a dated Markdown filename. If the proposed name is occupied, choose a non-conflicting suffix and verify the selected name is unused. Existing dated filenames remain safe. Never overwrite an existing report. If you cannot create a new report safely, stop without modifying existing content and explain why.
+
+Do not implement recommendations, change agent, skill, policy, application, or Factory files, modify these instructions, or create monitoring, analytics, or other background behavior. The report is the only permitted repository change.

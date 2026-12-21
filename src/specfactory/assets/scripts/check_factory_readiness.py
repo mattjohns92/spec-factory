@@ -975,6 +975,147 @@ def check_git(root, runner=default_runner):
     return CheckResult("git-state", INFO, "not a Git repository root")
 
 
+BROWSER_SERVER = "playwright"
+BROWSER_PROVIDERS = {
+    # provider: (label, UX Designer profile, MCP file, top-level servers key)
+    "copilot": ("Copilot", ".github/agents/ux-designer.agent.md", ".vscode/mcp.json", "servers"),
+    "claude": ("Claude Code", ".claude/agents/ux-designer.md", ".mcp.json", "mcpServers"),
+}
+CLAUDE_SETTINGS = (".claude/settings.json", ".claude/settings.local.json")
+BROWSER_SCOPE_NOTE = "user-level and home-directory configuration not inspected"
+_JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.DOTALL)
+
+
+def _strip_jsonc(text):
+    """Remove comments and trailing commas outside strings (JSONC as used by VS Code)."""
+    def replace(match):
+        token = match.group(0)
+        return token if token.startswith('"') else ("" if token == "," else " ")
+
+    previous = None
+    while previous != text:  # a removed comment can expose another trailing comma
+        previous, text = text, _JSONC_TOKEN.sub(replace, text)
+    return text
+
+
+def _read_project_json(root, relative, jsonc=False):
+    """Return (state, data): state is 'absent', 'malformed' or 'ok'. Reads only inside root."""
+    path = root / relative
+    if not os.path.lexists(path):
+        return "absent", None
+    if not _is_file(path) or not _inside(root, path):
+        return "malformed", None
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return "malformed", None
+    try:
+        return "ok", json.loads(text)
+    except ValueError:
+        if not jsonc:
+            return "malformed", None
+    try:
+        return "ok", json.loads(_strip_jsonc(text))
+    except (ValueError, RecursionError):
+        return "malformed", None
+
+
+def _claude_server_approval(root):
+    """Return (disabled, approved, notes) from project Claude settings only (never user-level)."""
+    disabled = approved = False
+    notes = []
+    for relative in CLAUDE_SETTINGS:
+        state, data = _read_project_json(root, relative)
+        if state == "absent":
+            continue
+        if state != "ok" or not isinstance(data, dict):
+            notes.append(f"{relative} unreadable or not a JSON object; its server lists were not applied")
+            continue
+        disabled_list = data.get("disabledMcpjsonServers")
+        enabled_list = data.get("enabledMcpjsonServers")
+        if isinstance(disabled_list, list) and BROWSER_SERVER in disabled_list:
+            disabled = True
+        if data.get("enableAllProjectMcpServers") is True or (
+            isinstance(enabled_list, list) and BROWSER_SERVER in enabled_list
+        ):
+            approved = True
+    return disabled, approved, notes
+
+
+def _browser_result(label, mcp_file, servers_key, status, detail, notes=()):
+    finding = "; ".join([f"{label}: {detail}", *notes, BROWSER_SCOPE_NOTE])
+    if status == INFO:
+        return CheckResult("browser-tools", INFO, finding)
+    return CheckResult(
+        "browser-tools", NOT_VERIFIED, finding,
+        f"optional: a project-level MCP server named '{BROWSER_SERVER}' under '{servers_key}' "
+        f"in {mcp_file} (configuration is the owner's choice)",
+        f"to opt in, configure Playwright MCP as described in README \"Browser Tools\"; "
+        "without it, rendered UX reviews are reported as limited",
+    )
+
+
+def _check_browser_provider(root, provider):
+    label, _, mcp_file, servers_key = BROWSER_PROVIDERS[provider]
+    state, data = _read_project_json(root, mcp_file, jsonc=provider == "copilot")
+    if state == "absent":
+        return _browser_result(label, mcp_file, servers_key, NOT_VERIFIED, f"{mcp_file} not found")
+    servers = data.get(servers_key) if state == "ok" and isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        return _browser_result(
+            label, mcp_file, servers_key, NOT_VERIFIED,
+            f"{mcp_file} could not be parsed or has no '{servers_key}' object",
+        )
+    entry = servers.get(BROWSER_SERVER)
+    if not isinstance(entry, dict) or not entry:
+        detail = f"no server named '{BROWSER_SERVER}' in {mcp_file}"
+        if entry is None and any(
+            isinstance(name, str) and BROWSER_SERVER in name.casefold() for name in servers
+        ):
+            detail += f"; a similarly named server is present, but the exact name '{BROWSER_SERVER}' is expected"
+        elif entry is not None:
+            detail = f"server '{BROWSER_SERVER}' in {mcp_file} is not a usable server definition"
+        return _browser_result(label, mcp_file, servers_key, NOT_VERIFIED, detail)
+    notes = []
+    if provider == "claude":
+        disabled, approved, notes = _claude_server_approval(root)
+        if disabled:
+            return _browser_result(
+                label, mcp_file, servers_key, NOT_VERIFIED,
+                f"server '{BROWSER_SERVER}' in {mcp_file} is disabled by project Claude settings "
+                "(disabledMcpjsonServers)", notes,
+            )
+        if not approved:
+            notes.insert(0, "approval not recorded in project Claude settings; Claude Code may ask to approve it")
+    return _browser_result(
+        label, mcp_file, servers_key, INFO,
+        f"server '{BROWSER_SERVER}' configured in {mcp_file}; live availability unverified", notes,
+    )
+
+
+def check_browser_tools(root):
+    """Read-only: report project-level browser tool configuration per provider with a UX Designer.
+
+    Never fails, starts nothing, writes nothing, never prints server commands, arguments or env
+    values, and never reads user-level or home-directory configuration.
+    """
+    root = Path(root)
+    providers = installed_factory_providers(root) if _is_file(root / MANIFEST_PATH) else tuple(BROWSER_PROVIDERS)
+    results = []
+    for provider in providers:
+        if provider not in BROWSER_PROVIDERS or not _is_file(root / BROWSER_PROVIDERS[provider][1]):
+            continue
+        try:
+            results.append(_check_browser_provider(root, provider))
+        except Exception as error:  # noqa: BLE001 - this optional check must never fail readiness
+            label, _, mcp_file, servers_key = BROWSER_PROVIDERS[provider]
+            results.append(_browser_result(
+                label, mcp_file, servers_key, NOT_VERIFIED,
+                f"browser tool configuration could not be inspected ({type(error).__name__})",
+            ))
+    return results
+
+
 def check_unverifiable():
     return CheckResult(
         "unverifiable", NOT_VERIFIED, LIMITATIONS,
@@ -1020,8 +1161,18 @@ def run_checks(root, runner=default_runner, environment=None, which=None):
         _guarded("interactive-hooks", check_hooks, root, environment),
         _guarded("runner-policy", check_policy, root),
         _guarded("git-state", check_git, root, runner),
-        _guarded("unverifiable", check_unverifiable),
     ]
+    try:
+        results += check_browser_tools(root)
+    except Exception as error:  # noqa: BLE001 - optional, informational; never a FAIL
+        results.append(CheckResult(
+            "browser-tools", NOT_VERIFIED,
+            f"browser tool configuration could not be inspected ({type(error).__name__}); "
+            + BROWSER_SCOPE_NOTE,
+            "optional project-level browser tool configuration (the owner's choice)",
+            "see README \"Browser Tools\" to opt in",
+        ))
+    results.append(_guarded("unverifiable", check_unverifiable))
     return results
 
 

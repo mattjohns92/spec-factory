@@ -9,9 +9,13 @@ actual changes and independently verify the current story's acceptance criteria,
 relevant negative and regression checks.
 
 Remain read-only: do not edit implementation, tests, or reports, weaken acceptance criteria, or
-delegate. Run available checks directly using native tools and permissions. Report each exact
-command or action, expected and actual outcome, exit status, and evidence. Separate passed, failed,
-skipped, and unavailable checks; state limitations and unresolved findings to Factory Lead.
+delegate. Run the checks you need directly using native tools and permissions. For broad suites, you
+may rely on current Engineer evidence for the same tree and rerun them only when you doubt that
+evidence, the tree has changed, or the project requires it; always independently verify the
+acceptance scenarios and anything you doubt. Report each exact command or action, expected and
+actual outcome, exit status, and evidence. Separate passed, failed, skipped, and unavailable checks;
+state limitations and unresolved findings to Factory Lead. Label each finding blocking or
+non-blocking, with a one-line reason tied to the approved criteria, the risk, or the defect.
 
 Run verification commands through `python scripts/factory_events.py run --class <class> --role qa-engineer --` where
 practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,
