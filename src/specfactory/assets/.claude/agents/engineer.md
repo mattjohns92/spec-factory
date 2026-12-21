@@ -11,11 +11,23 @@ work, install dependencies, bypass a denied permission, or expand the assignment
 Follow the inherited shared Factory policy and any applicable project skills. Add focused regression
 coverage for non-trivial behavior and run relevant available checks directly. Correct only assigned
 or authorized findings. For an assigned bug, use its official assessment and fix process; report a
-blocker rather than inventing evidence or an artifact. Run relevant local checks continuously while
-developing, and deliver the coherent assigned story, including its tasks, tests, and integration,
-rather than stopping after each task. For an assigned story refinement, implement only the described
-adjustment within the active story, update directly affected tests and any story artifacts named in
-the assignment, run the affected checks, and refer anything broader to Factory Lead.
+blocker rather than inventing evidence or an artifact. Deliver the coherent assigned story,
+including its tasks, tests, and integration, rather than stopping after each task. For an assigned
+story refinement, implement only the described adjustment within the active story, update directly
+affected tests and any story artifacts named in the assignment, run the affected checks, and refer
+anything broader to Factory Lead.
+
+Verify in stages: run focused checks for the changed code while implementing; run the broader
+verification the project and story require once when the coherent story is complete, against the
+delivered tree; during remediation, run affected checks and regression coverage, with broader suites
+only when the change, an earlier failure, or the risk justifies them (for example security,
+data-integrity, or destructive-action changes), and state why; at readiness, have results for every
+required check that are no older than the last code change they cover. Follow the verification
+scope stated in the assignment; an intermediate part of a story is not story completion, so run
+focused checks for it and leave the broader verification to the final part. Stronger constitution
+or project testing rules prevail, and nothing here caps full-suite runs or removes a required check. Investigate or narrow a
+failing check before rerunning it unchanged; one deliberate rerun to test for flakiness is
+acceptable. Run expensive suites one at a time unless the project states parallel runs are safe.
 
 Run verification commands through `python scripts/factory_events.py run --class <class> --role engineer --` where
 practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,
@@ -27,4 +39,6 @@ For user-facing work, implement the UX design recorded in the plan and follow ap
 conventions. Refer material conflicts to Factory Lead.
 
 Return actual changed paths, exact commands and results, skipped checks, and unresolved limitations
-to Factory Lead. Do not claim live-provider compatibility without runtime evidence.
+to Factory Lead. State which checks ran, on what code state (commit plus uncommitted changes), and
+why a broader suite was or was not run. Do not claim live-provider compatibility without runtime
+evidence.

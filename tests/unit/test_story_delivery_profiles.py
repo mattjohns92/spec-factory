@@ -872,3 +872,177 @@ class StoryDeliveryProfileTests(unittest.TestCase):
                 )
                 for clause in duplicated_clauses:
                     self.assertNotIn(clause, profile)
+
+
+SHARED_POLICY = Path("factory-source/shared/factory-policy.md")
+POLICY_OUTPUTS = (
+    Path(".claude/rules/software-factory.md"),
+    Path(".github/instructions/software-factory.instructions.md"),
+)
+STAGED_ROLES = {
+    "engineer": (Path(".claude/agents/engineer.md"), ENGINEER_PROFILE),
+    "lead": (Path(".claude/agents/factory-lead.md"), LEAD_PROFILE),
+    "qa": (Path(".claude/agents/qa-engineer.md"), QA_PROFILE),
+}
+
+
+def normalized(path):
+    return " ".join(path.read_text(encoding="utf-8").lower().split())
+
+
+def role_copies(role):
+    return [root / path for path in STAGED_ROLES[role] for root in (ROOT, ROOT / PACKAGED_ASSETS)]
+
+
+def policy_copies():
+    copies = [ROOT / SHARED_POLICY]
+    for path in POLICY_OUTPUTS:
+        copies += [ROOT / path, ROOT / PACKAGED_ASSETS / path]
+    return copies
+
+
+class StagedVerificationProfileTests(unittest.TestCase):
+    """Feature 026 US-001: staged, risk-based verification wording (FR-001 to FR-006)."""
+
+    STAGES = (
+        "run focused checks for the changed code while implementing",
+        "run the broader verification the project and story require once when the coherent story "
+        "is complete, against the delivered tree",
+        "during remediation, run affected checks and regression coverage, with broader suites only "
+        "when the change, an earlier failure, or the risk justifies them",
+    )
+    PROJECT_RULES_PREVAIL = "stronger constitution or project testing rules prevail"
+    HIGH_RISK = (
+        "or the risk justifies them (for example security, data-integrity, or destructive-action "
+        "changes)"
+    )
+
+    def assert_phrases(self, path, phrases):
+        text = normalized(path)
+        self.assertEqual([phrase for phrase in phrases if phrase not in text], [], str(path))
+
+    def test_shared_policy_and_outputs_state_staged_verification(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    *self.STAGES,
+                    "at readiness, every required result must be no older than the last code "
+                    "change it covers",
+                    "nothing in factory guidance caps how often a full suite may run or removes a "
+                    "required check",
+                    self.PROJECT_RULES_PREVAIL,
+                ))
+
+    def test_root_policy_copies_match_packaged_outputs(self):
+        for path in POLICY_OUTPUTS:
+            with self.subTest(path=str(path)):
+                self.assertEqual(
+                    (ROOT / path).read_text(encoding="utf-8"),
+                    (ROOT / PACKAGED_ASSETS / path).read_text(encoding="utf-8"),
+                )
+
+    def test_engineer_copies_state_staged_verification_and_handoff_evidence(self):
+        for path in role_copies("engineer"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    *self.STAGES,
+                    "and state why",
+                    "at readiness, have results for every required check that are no older than "
+                    "the last code change they cover",
+                    "follow the verification scope stated in the assignment; an intermediate part "
+                    "of a story is not story completion, so run focused checks for it and leave the "
+                    "broader verification to the final part",
+                    self.PROJECT_RULES_PREVAIL,
+                    "nothing here caps full-suite runs or removes a required check",
+                    "investigate or narrow a failing check before rerunning it unchanged",
+                    "one deliberate rerun to test for flakiness is acceptable",
+                    "run expensive suites one at a time unless the project states parallel runs "
+                    "are safe",
+                    "state which checks ran, on what code state (commit plus uncommitted changes), "
+                    "and why a broader suite was or was not run",
+                    "deliver the coherent assigned story, including its tasks, tests, and "
+                    "integration, rather than stopping after each task",
+                ))
+
+    def test_lead_copies_state_engineer_verification_scope(self):
+        for path in role_copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "state the verification scope in each engineer assignment",
+                    "treat intermediate engineer parts of one story as intermediate and ask for "
+                    "focused checks",
+                    "ask for the broader checks the project and story require in the final part",
+                    "affected checks and regression coverage in remediation, with broader checks "
+                    "when the change, an earlier failure, or the risk justifies them",
+                    "do not request every suite by default",
+                ))
+
+    def test_claude_lead_copies_limit_repetition_after_corrections(self):
+        for root in (ROOT, ROOT / PACKAGED_ASSETS):
+            path = root / ".claude/agents/factory-lead.md"
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "after corrections, repeat only affected checks, with broader repetition only "
+                    "when the change or its risk justifies it, and obtain a focused re-review",
+                ))
+
+    def test_qa_copies_reuse_current_engineer_evidence_but_verify_acceptance(self):
+        for path in role_copies("qa"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "for broad suites, you may rely on current engineer evidence for the same tree "
+                    "and rerun them only when you doubt that evidence, the tree has changed, or the "
+                    "project requires it",
+                    "always independently verify the acceptance scenarios and anything you doubt",
+                ))
+                self.assertNotIn("run available checks directly", normalized(path))
+
+    def test_no_continuous_all_suite_or_capped_full_suite_defaults(self):
+        cap = re.compile(
+            r"\b(?:at most|no more than|only once|once per (?:story|part|cycle)|twice|maximum|"
+            r"limited to|limit of)\b"
+        )
+        continuous = re.compile(r"checks? continuously|continuously while (?:developing|implementing)")
+        paths = policy_copies() + [path for role in STAGED_ROLES for path in role_copies(role)]
+        for path in paths:
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assertIsNone(continuous.search(text))
+                self.assertNotIn("must be current", text)
+                self.assertNotIn("have current results", text)
+                self.assertNotIn("all suites", text)
+                for sentence in re.split(r"(?<=[.;])\s", text):
+                    if "full suite" in sentence or "full-suite" in sentence:
+                        self.assertIsNone(cap.search(sentence), sentence)
+
+    def test_high_tier_failure_cases_remain_covered_by_the_wording(self):
+        # A project rule requiring full suites prevails over the staged default.
+        for path in policy_copies() + role_copies("engineer"):
+            with self.subTest(case="project rule prevails", path=str(path)):
+                self.assert_phrases(path, (self.PROJECT_RULES_PREVAIL,))
+        # A high-risk remediation still justifies broader checks, with explicit examples.
+        for path in policy_copies() + role_copies("engineer"):
+            with self.subTest(case="high-risk remediation", path=str(path)):
+                self.assert_phrases(path, (self.HIGH_RISK,))
+        # A blocking defect is still remediated and never presented as a limitation.
+        blocking = {
+            Path(".claude/agents/factory-lead.md"): (
+                "assign corrections only for introduced regressions and proportionate, in-scope "
+                "story-blocking defects",
+            ),
+            LEAD_PROFILE: (
+                "coordinate narrow engineer corrections for introduced regressions before story "
+                "acceptance",
+            ),
+        }
+        for path, phrases in blocking.items():
+            for root in (ROOT, ROOT / PACKAGED_ASSETS):
+                with self.subTest(case="blocking defect", path=str(root / path)):
+                    self.assert_phrases(root / path, (
+                        *phrases,
+                        "an unresolved blocking finding",
+                        "is never a limitation",
+                    ))
+        for path in policy_copies():
+            with self.subTest(case="remediation reruns", path=str(path)):
+                self.assert_phrases(path, ("add relevant regression coverage, rerun affected checks",))

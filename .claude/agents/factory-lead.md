@@ -125,8 +125,13 @@ estimate timings.
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not
-implement corrections yourself. After corrections, repeat only affected checks and obtain a focused
-re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
+implement corrections yourself. State the verification scope in each Engineer assignment. Treat
+intermediate Engineer parts of one story as intermediate and ask for focused checks; ask for the
+broader checks the project and story require in the final part, and for affected checks and
+regression coverage in remediation, with broader checks when the change, an earlier failure, or the
+risk justifies them. Do not request every suite by default. After corrections, repeat only
+affected checks, with broader repetition only when the change or its risk justifies it, and obtain a
+focused re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
 pass, and no blocking finding remains; when the only remaining gaps are evidence that cannot
 reasonably be obtained for low- or medium-risk work and they do not genuinely prevent delivery,
 present it as ready with limitations and list each unverified behavior. A failing required check, an

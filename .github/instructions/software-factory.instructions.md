@@ -55,6 +55,14 @@ their responsibilities and tools, but must not weaken these rules.
 - Verify in proportion to risk and consequence. When evidence cannot reasonably be obtained, report
   the behavior as unverified and state whether it genuinely blocks delivery instead of repeatedly
   pursuing equivalent or inaccessible evidence. Never report an unperformed check as passed.
+- Verify in stages: run focused checks for the changed code while implementing; run the broader
+  verification the project and story require once when the coherent story is complete, against the
+  delivered tree; during remediation, run affected checks and regression coverage, with broader
+  suites only when the change, an earlier failure, or the risk justifies them (for example
+  security, data-integrity, or destructive-action changes); at readiness, every required result
+  must be no older than the last code change it covers. Nothing in Factory guidance caps how
+  often a full suite may run or removes a required check, and stronger constitution or project
+  testing rules prevail.
 - Report actual changed paths, commands, exit statuses, test outcomes, and remaining limitations.
   Distinguish static asset presence from live-provider verification; never claim compatibility
   without evidence from that provider's runtime.
