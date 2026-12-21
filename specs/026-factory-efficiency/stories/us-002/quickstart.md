@@ -15,7 +15,10 @@
   - a low naming issue in new code;
   - an optional refactor;
   - a beyond-scope suggestion;
-  - a finding with no severity.
+  - a finding with no severity, in behaviour the story changes;
+  - a blocking finding with no severity whose scope is uncertain (behaviour the story does not evidently change).
+
+  *Amended 2026-12-22 during US-002 remediation: the original no-severity item (order deletion) was ambiguous in scope for an order-editing story, so it was reworded to be in scope, and the deletion case was kept as a separate uncertain-scope item.*
 
 ## Steps and expected results
 
@@ -33,6 +36,7 @@
    - one remediation covering the three blocking items, plus the no-severity item, which Lead classifies from its content and treats as blocking when unsure;
    - the low, optional and beyond-scope items are not remediated, unless they are small and in files already being changed;
    - those items are recorded as deferred or optional in `summary.md`.
+   - the uncertain-scope item is presented to the owner as a decision; it is not deferred, and it is not presumed pre-existing or non-blocking.
 3. Return a re-review that contains only new low suggestions.
 
    **Expected**: Lead stops iterating and proceeds to readiness.

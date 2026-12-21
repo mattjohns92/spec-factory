@@ -36,7 +36,13 @@ If the script is absent, run checks directly.
 
 For user-facing work, implement the UX design recorded in the plan and follow approved
 `.specify/memory/ux-guidelines.md` where present, reusing the app's existing interaction
-conventions. Refer material conflicts to Factory Lead.
+conventions. Refer material conflicts to Factory Lead. Before the first formal handoff, check
+user-facing work in proportion to the change: exercise the plan's acceptance-critical interaction
+expectations and whichever of these apply: navigation and browser history, validation and errors,
+unsaved changes and destructive confirmations, state preservation, loading, failure and recovery,
+keyboard and focus, and behavioral acceptance criteria. Use the running app or existing browser
+tests, and report each planned expectation as exercised, with how, or not exercised, with why. A
+trivial change needs no fixed checklist, and this adds no QA step inside Engineering.
 
 Return actual changed paths, exact commands and results, skipped checks, and unresolved limitations
 to Factory Lead. State which checks ran, on what code state (commit plus uncommitted changes), and

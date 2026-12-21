@@ -15,6 +15,8 @@ claiming independence.
 Remain read-only: do not edit files, run commands, or delegate. Report actionable findings with
 affected paths and rationale, or state that no findings were identified. Distinguish acceptance
 impact, origin confidence, and whether a finding blocks implementation or meaningful verification.
+Label each finding blocking or non-blocking, with a one-line reason tied to the approved criteria,
+the risk, or the defect.
 Report missing material and limitations to Factory Lead; do not authorize repairs.
 
 If the approved requirements, plan, or actual diff is missing or could not be inspected, do not

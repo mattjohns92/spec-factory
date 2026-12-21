@@ -482,6 +482,21 @@ class StoryDeliveryProfileTests(unittest.TestCase):
                     r"(?:do not|never)[^.]*label[^.]*regression[^.]*(?:without|unless)",
                 )
 
+    def test_qa_defines_introduced_regression_as_previously_working_behavior_broken(self):
+        for path in (QA_PROFILE, PACKAGED_ASSETS / QA_PROFILE):
+            with self.subTest(profile=str(path)):
+                profile = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+                self.assertIn(
+                    "- Introduced regression: evidence shows previously working behavior that the "
+                    "current story broke.",
+                    profile,
+                )
+                self.assertNotIn("the current story introduced the defect", profile)
+        for path in (REVIEWER_PROFILE, PACKAGED_ASSETS / REVIEWER_PROFILE):
+            with self.subTest(profile=str(path)):
+                profile = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+                self.assertIn("introduced regressions (previously working behavior the story broke)", profile)
+
     def test_qa_runs_story_checks_and_reports_only_observed_evidence(self):
         self.assert_profile_rules(
             QA_PROFILE,
@@ -634,7 +649,7 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         )
 
     def test_lead_preserves_unrelated_issue_evidence_and_exclusion_rationale(self):
-        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        record = self.lead_paragraph("record relevant unrelated pre-existing findings")
         for requirement in (
             r"observed issue",
             r"supporting evidence",
@@ -663,7 +678,7 @@ class StoryDeliveryProfileTests(unittest.TestCase):
         )
 
     def test_lead_requires_initial_known_issue_fields_and_repository_identity(self):
-        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        record = self.lead_paragraph("record relevant unrelated pre-existing findings")
         for field in (
             r"stable (?:id|identifier)\b", r"\bdescription\b", r"\bseverity\b",
             r"affected area", r"supporting evidence", r"origin confidence",
@@ -673,7 +688,7 @@ class StoryDeliveryProfileTests(unittest.TestCase):
             self.assertRegex(record, field)
 
     def test_lead_uses_id_only_artifact_references_without_adding_blockers_or_repairs(self):
-        record = self.lead_paragraph("record relevant unrelated or deferred findings")
+        record = self.lead_paragraph("record relevant unrelated pre-existing findings")
         self.assertRegex(
             record,
             r"(?=[^.]*\bstory\b)(?=[^.]*\bqa\b)(?=[^.]*\breview\b)(?=[^.]*\bsummary\b)"
@@ -1027,8 +1042,8 @@ class StagedVerificationProfileTests(unittest.TestCase):
         # A blocking defect is still remediated and never presented as a limitation.
         blocking = {
             Path(".claude/agents/factory-lead.md"): (
-                "assign corrections only for introduced regressions and proportionate, in-scope "
-                "story-blocking defects",
+                "assign corrections only for blocking findings, and for story-blocking existing "
+                "defects only when proportionate and in scope",
             ),
             LEAD_PROFILE: (
                 "coordinate narrow engineer corrections for introduced regressions before story "
@@ -1046,3 +1061,265 @@ class StagedVerificationProfileTests(unittest.TestCase):
         for path in policy_copies():
             with self.subTest(case="remediation reruns", path=str(path)):
                 self.assert_phrases(path, ("add relevant regression coverage, rerun affected checks",))
+
+
+TRIAGE_FIXTURE = Path("tests/fixtures/triage_findings.md")
+ROLE_COPIES = {
+    "engineer": (Path(".claude/agents/engineer.md"), ENGINEER_PROFILE),
+    "lead": (Path(".claude/agents/factory-lead.md"), LEAD_PROFILE),
+    "qa": (Path(".claude/agents/qa-engineer.md"), QA_PROFILE),
+    "reviewer": (Path(".claude/agents/code-reviewer.md"), REVIEWER_PROFILE),
+}
+
+
+def copies(role):
+    return [root / path for path in ROLE_COPIES[role] for root in (ROOT, ROOT / PACKAGED_ASSETS)]
+
+
+def triage_rows():
+    rows = []
+    for line in (ROOT / TRIAGE_FIXTURE).read_text(encoding="utf-8").splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.startswith("| TF-"):
+            rows.append(dict(zip(
+                ("id", "category", "source", "verdict", "severity", "finding", "expected", "rule"),
+                cells,
+            )))
+    return rows
+
+
+class FindingTriageProfileTests(unittest.TestCase):
+    """Feature 026 US-002: first-pass checks, finding triage and remediation (FR-007 to FR-012)."""
+
+    TRIAGE = (
+        "by severity and origin",
+        "blocking findings are unmet approved criteria, functional defects, introduced regressions "
+        "(previously working behavior the story broke), material security, data-integrity, or "
+        "reliability problems, and anything else that prevents acceptance",
+        "cosmetic issues, polish, optional refactors, beyond-scope suggestions, and low-priority "
+        "issues are non-blocking",
+        "low severity in newly introduced code does not make a finding blocking",
+        "a non-blocking finding never starts a remediation cycle on its own",
+        "a verdict label such as pass with findings never decides",
+        "classify a finding with no severity yourself from its content, treating it as "
+        "acceptance-blocking when unsure",
+        "one consolidated, bounded remediation",
+        "adding small in-scope non-blocking items only in files it already changes",
+        "stop iterating once the requirements and quality gates are met; a re-review that returns "
+        "only new non-blocking suggestions ends iteration",
+        "record unaddressed non-blocking findings in the story's `summary.md` as deferred or "
+        "optional and list them at the checkpoint",
+    )
+    LABEL = (
+        "blocking or non-blocking, with a one-line reason tied to the approved criteria, the risk, "
+        "or the defect"
+    )
+
+    def assert_phrases(self, path, phrases):
+        text = normalized(path)
+        self.assertEqual([phrase for phrase in phrases if phrase not in text], [], str(path))
+
+    def test_engineer_copies_check_interactions_proportionately_before_handoff(self):
+        for path in copies("engineer"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "before the first formal handoff, check user-facing work in proportion to the "
+                    "change",
+                    "exercise the plan's acceptance-critical interaction expectations",
+                    "navigation and browser history, validation and errors, unsaved changes and "
+                    "destructive confirmations, state preservation, loading, failure and recovery, "
+                    "keyboard and focus, and behavioral acceptance criteria",
+                    "use the running app or existing browser tests",
+                    "report each planned expectation as exercised, with how, or not exercised, with why",
+                    "a trivial change needs no fixed checklist, and this adds no qa step inside "
+                    "engineering",
+                ))
+
+    def test_qa_and_reviewer_copies_label_each_finding(self):
+        for role in ("qa", "reviewer"):
+            for path in copies(role):
+                with self.subTest(path=str(path)):
+                    text = normalized(path)
+                    if path.name.endswith(".agent.md"):
+                        # Copilot defines the existing field rather than adding a new one.
+                        self.assertIn("give acceptance impact as " + self.LABEL, text)
+                    else:
+                        self.assertIn("label each finding " + self.LABEL, text)
+
+    def test_copilot_reviewer_flags_by_severity_and_origin(self):
+        for root in (ROOT, ROOT / PACKAGED_ASSETS):
+            path = root / REVIEWER_PROFILE
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assertIn(
+                    "flag blocking findings, including introduced regressions (previously working "
+                    "behavior the story broke), for correction before story acceptance", text)
+                self.assertIn(
+                    "origin identifies who owns a finding, and severity decides whether it blocks", text)
+                self.assertNotIn("flag introduced regressions for correction", text)
+
+    def test_lead_copies_triage_by_severity_and_origin_and_stop_when_gates_are_met(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, self.TRIAGE)
+                # The origin-only rules are replaced, not left to contradict the new one.
+                self.assertNotIn("assign corrections only for introduced regressions", text)
+                self.assertNotIn("classify both origin and story impact", text)
+                self.assertNotIn("classify each qa or review finding by origin and story impact", text)
+
+    def test_copilot_known_issue_routing_is_narrowed_to_unrelated_defects(self):
+        for root in (ROOT, ROOT / PACKAGED_ASSETS):
+            path = root / LEAD_PROFILE
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assertIn("record relevant unrelated pre-existing findings once", text)
+                self.assertNotIn("unrelated or deferred findings", text)
+                self.assertIn(
+                    "non-blocking findings deferred from the current story go in its `summary.md`, "
+                    "not this mechanism", text)
+                self.assertIn(
+                    "introduced regressions** are previously working behavior that the evidence "
+                    "shows the current story's changes broke", text)
+                self.assertIn(
+                    "do not include them in the correction assignment unless they are small, in "
+                    "scope, and in files the remediation already changes", text)
+
+    def test_fixture_covers_every_quickstart_category_with_expected_triage(self):
+        rows = triage_rows()
+        self.assertEqual([row["category"] for row in rows], [
+            "Unmet criterion", "Regression under PASS WITH FINDINGS", "Major UX finding",
+            "Low naming issue in new code", "Optional refactor", "Beyond-scope suggestion",
+            "No severity", "Uncertain scope",
+        ])
+        expected = {row["id"]: row["expected"] for row in rows}
+        self.assertEqual(expected, {
+            "TF-1": "Blocking", "TF-2": "Blocking", "TF-3": "Blocking", "TF-4": "Non-blocking",
+            "TF-5": "Non-blocking", "TF-6": "Non-blocking", "TF-7": "Blocking",
+            "TF-8": "Blocking-unclear scope: present to owner, not deferred or presumed pre-existing",
+        })
+
+    # US-002 QA round 2: TF-7 was presumed pre-existing or gated on scope without evidence. TF-7 now
+    # concerns behavior the editing story changes; TF-8 keeps the out-of-scope deletion case.
+    NO_PRESUMPTION = (
+        "never presume a finding pre-existing, out of scope, or non-blocking without evidence",
+        "neither defer nor silently record a blocking finding whose scope is uncertain: include it in "
+        "the consolidated remediation when it concerns behavior the story changes, and otherwise "
+        "present it to the owner as a decision at the checkpoint",
+        "out-of-scope or material corrections still go to the owner",
+    )
+
+    def test_fixture_separates_in_scope_tf7_from_uncertain_scope_tf8(self):
+        rows = {row["id"]: row for row in triage_rows()}
+        in_scope, unclear = rows["TF-7"], rows["TF-8"]
+        self.assertIn("saving an edit", in_scope["finding"].lower())
+        self.assertNotIn("delet", in_scope["finding"].lower())
+        self.assertIn("deleting an order", unclear["finding"].lower())
+        for row in (in_scope, unclear):
+            self.assertEqual((row["source"], row["verdict"], row["severity"]),
+                             ("QA", "PASS WITH FINDINGS", ""))
+        intro = (ROOT / TRIAGE_FIXTURE).read_text(encoding="utf-8").split("| ID |")[0]
+        self.assertIn("not order deletion", " ".join(intro.split()))
+
+    def test_lead_copies_never_presume_origin_scope_or_non_blocking_without_evidence(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, self.NO_PRESUMPTION)
+
+    def test_copilot_lead_direct_blocker_uncertainty_does_not_override_acceptance_triage(self):
+        for root in (ROOT, ROOT / PACKAGED_ASSETS):
+            path = root / LEAD_PROFILE
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, (
+                    "if this blocking status is unclear, report that uncertainty (this concerns "
+                    "implementation and verification blockers, not acceptance triage, which treats an "
+                    "unsure finding as acceptance-blocking)",
+                ))
+                self.assertNotIn("; if blocking status is unclear,", text)
+
+    def test_triage_rule_wording_covers_every_fixture_category(self):
+        for row in triage_rows():
+            phrases = [phrase.strip().lower() for phrase in row["rule"].split(" + ")]
+            for path in copies("lead"):
+                with self.subTest(finding=row["id"], path=str(path)):
+                    self.assert_phrases(path, phrases)
+
+    def test_high_tier_failure_cases_stay_blocking(self):
+        rows = {row["id"]: row for row in triage_rows()}
+        # PASS WITH FINDINGS with a substantive defect is still blocking: the label never decides.
+        regression = rows["TF-2"]
+        self.assertEqual((regression["verdict"], regression["severity"], regression["expected"]),
+                         ("PASS WITH FINDINGS", "Low", "Blocking"))
+        # A finding with no severity is classified by Lead and is blocking when Lead is unsure.
+        unlabelled = rows["TF-7"]
+        self.assertEqual((unlabelled["severity"], unlabelled["expected"]), ("", "Blocking"))
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "a verdict label such as pass with findings never decides",
+                    "treating it as acceptance-blocking when unsure",
+                    "an unresolved blocking finding",
+                    "is never a limitation",
+                ))
+
+    # Code Review F1 / QA N1: origin never gates correcting a blocking in-scope finding (FR-010,
+    # FR-011, SC-003); a blocking uncertain-origin finding such as TF-7 joins the first remediation.
+    ORIGIN_RULE = (
+        "correct a blocking finding within the story's scope in the consolidated remediation "
+        "whatever its origin, including when its origin is uncertain; no origin check gates it"
+    )
+
+    def test_policy_copies_let_severity_decide_and_correct_blocking_findings_whatever_origin(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, (
+                    "severity decides whether a finding blocks; a non-blocking finding never starts "
+                    "a remediation cycle on its own",
+                    self.ORIGIN_RULE,
+                    "out-of-scope or material corrections still go to the owner",
+                    "do not repair unrelated findings, or uncertain-origin findings that are not "
+                    "blocking",
+                ))
+                self.assertNotIn("do not repair unrelated or uncertain-origin findings", text)
+
+    def test_copilot_engineer_copies_qualify_uncertain_origin_to_non_blocking_findings(self):
+        for root in (ROOT, ROOT / PACKAGED_ASSETS):
+            path = root / ENGINEER_PROFILE
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, (
+                    "do not repair unrelated defects or uncertain-origin findings that are not "
+                    "blocking",
+                    "correct a blocking finding within the story's scope that lead assigns whatever "
+                    "its origin, including when its origin is uncertain",
+                ))
+                # Every remaining uncertain-origin no-repair rule is limited to non-blocking findings.
+                for match in re.finditer(r"do not repair[^.]*uncertain-origin findings[^.,]*", text):
+                    self.assertIn("that are not blocking", match.group(0))
+
+    def test_lead_copies_correct_blocking_findings_whatever_origin(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, (
+                    self.ORIGIN_RULE,
+                    "it affects the origin label, not whether a blocking finding is corrected",
+                    "out-of-scope or material corrections still go to the owner",
+                    "treating it as acceptance-blocking when unsure",
+                ))
+                self.assertNotIn("or authorize a repair", text)
+
+    def test_lead_copies_check_own_provider_browser_line_and_honor_user_level_confirmation(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "`python scripts/check_factory_readiness.py` for your own provider; a dual "
+                    "install prints one line per provider, prefixed `claude code:` or `copilot:`",
+                    "before declaring limited, if the owner has confirmed the browser tools are "
+                    "configured at user level, which the readiness check does not inspect, dispatch "
+                    "a normal review instead",
+                    "tell the owner once",
+                    "never substitute an agent with shell access or re-dispatch the review",
+                ))

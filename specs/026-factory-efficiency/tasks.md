@@ -32,23 +32,23 @@ Each story ends at its own owner-acceptance checkpoint. Mark a task complete onl
 
 ## US-002 - First-pass quality, triage and UX verification (High)
 
-- [ ] T009 Make the FR-007 change in all four Engineer copies: proportionate interaction checks before the first handoff, with each expectation reported as exercised or not.
-- [ ] T010 Make the FR-008 and FR-013 changes:
+- [X] T009 Make the FR-007 change in all four Engineer copies: proportionate interaction checks before the first handoff, with each expectation reported as exercised or not.
+- [X] T010 Make the FR-008 and FR-013 changes:
   - `factory-ux-design` gets the "Acceptance-critical interaction expectations" result;
   - `factory-ux-review` gets the severity-to-blocking mapping and targeted re-review;
   - stay within the skill character limits.
-- [ ] T011 Make the FR-009 change in the QA and Code Reviewer profiles: label findings blocking or non-blocking. On Copilot, use the existing "acceptance impact" field and align the "Flag introduced regressions" sentence.
-- [ ] T012 Make the FR-010 to FR-012, FR-014 and FR-016 changes in both Lead profiles:
+- [X] T011 Make the FR-009 change in the QA and Code Reviewer profiles: label findings blocking or non-blocking. On Copilot, use the existing "acceptance impact" field and align the "Flag introduced regressions" sentence.
+- [X] T012 Make the FR-010 to FR-012, FR-014 and FR-016 changes in both Lead profiles:
   - triage by severity and origin;
   - one consolidated remediation and a stopping rule;
   - deferred findings go in `summary.md`, and the Copilot known-issues routing is narrowed;
   - the browser-tools preflight, with a single disclosed LIMITED dispatch;
   - pass the interaction expectations to Engineer.
-- [ ] T013 Add the FR-015 `browser-tools` check to `scripts/check_factory_readiness.py` (root and packaged), with tests: absent, present, wrongly named, malformed, JSONC, disabled, `env` secret not printed, verdict unchanged, no writes. Update the README "Browser Tools" section.
-- [ ] T014 Add the triage fixture `tests/fixtures/triage_findings.md` and phrase tests, covering the high-tier failure cases (PASS WITH FINDINGS with a substantive defect, a finding with no severity).
-- [ ] T015 Run the full suite once and compare it with the baseline.
-- [ ] T016 Run the representative installed check: a disposable `test-app/` copy (v0.6.0 install, then refresh), hash comparison (SC-007), and Claude Code representative assignments for SC-002 to SC-004, covering US-001 and US-002.
-- [ ] T017 Run QA and Code Review, correct the blocking findings, and record the checkpoint.
+- [X] T013 Add the FR-015 `browser-tools` check to `scripts/check_factory_readiness.py` (root and packaged), with tests: absent, present, wrongly named, malformed, JSONC, disabled, `env` secret not printed, verdict unchanged, no writes. Update the README "Browser Tools" section.
+- [X] T014 Add the triage fixture `tests/fixtures/triage_findings.md` and phrase tests, covering the high-tier failure cases (PASS WITH FINDINGS with a substantive defect, a finding with no severity).
+- [X] T015 Run the full suite once and compare it with the baseline.
+- [X] T016 Run the representative installed check: a disposable `test-app/` copy (v0.6.0 install, then refresh), hash comparison (SC-007), and Claude Code representative assignments for SC-002 to SC-004, covering US-001 and US-002.
+- [X] T017 Run QA and Code Review, correct the blocking findings, and record the checkpoint.
 
 ## US-003 - Multi-story Factory Retro (Low)
 

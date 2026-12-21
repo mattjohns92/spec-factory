@@ -34,11 +34,11 @@ Without browser tools or a running app, title the report "Limited review", state
 - **Minor**: avoidable friction that does not materially prevent completion.
 - **Enhancement**: an optional improvement.
 
-Judge the effect on users, not the effort to fix.
+Judge the effect on users, not the effort to fix. Critical and Major findings are blocking. Minor and Enhancement findings are non-blocking unless they fail an approved criterion.
 
 ## Findings
 
-For each material finding, state the user goal, location, observed behavior, why it causes friction, evidence, severity, recommended fix, and any guideline breached. Label observations and inferences separately. Report several symptoms of one cause once.
+For each material finding, state the user goal, location, observed behavior, why it causes friction, evidence, severity, recommended fix, and any guideline breached. Label observations and inferences separately. Label each finding blocking or non-blocking, with a one-line reason tied to the approved criteria, the risk, or the defect. Report several symptoms of one cause once.
 
 Give each finding one category: guideline violation, design requirement failure, observed defect, concern needing evidence, preference, or optional improvement. Preferences and optional improvements never block.
 
@@ -48,9 +48,9 @@ Give no usability scores, and never claim that real users were observed or that 
 
 ## Verdict
 
-- **PASS**: the tasks were attempted in the rendered app and no critical or major finding is open.
-- **FAIL**: a critical or major finding is open, including one found in a limited review.
-- **LIMITED**: no critical or major finding is open, but all or part of the rendered experience is unverified.
+- **PASS**: the tasks were attempted in the rendered app and no blocking finding is open.
+- **FAIL**: a blocking finding is open (critical, major, or failing an approved criterion), including one found in a limited review.
+- **LIMITED**: no blocking finding is open, but all or part of the rendered experience is unverified.
 
 Only the owner can waive a critical or major finding; list it as waived, not resolved.
 
@@ -58,4 +58,4 @@ Return the role, tasks as attempted, paths taken, viewport sizes, findings, unve
 
 ## Re-review
 
-After a correction, repeat only the affected tasks. Confirm that each finding is resolved and that the fix added no new friction to them.
+After a correction, repeat only the affected tasks. Confirm that each finding is resolved and that the fix added no new friction to them. A new suggestion found in a re-review is non-blocking unless it is critical or major. Report major usability failures separately from optional enhancements.

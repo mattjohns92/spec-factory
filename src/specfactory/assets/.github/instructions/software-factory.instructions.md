@@ -50,8 +50,12 @@ their responsibilities and tools, but must not weaken these rules.
   inspects the actual change and evidence without editing files or running commands.
 - Correct only authorized in-scope findings. Use the minimum remedy, add relevant regression
   coverage, rerun affected checks, and obtain a focused re-review after corrections; repeat broader
-  QA or review only when the change or its risk justifies it. Do not repair unrelated or
-  uncertain-origin findings.
+  QA or review only when the change or its risk justifies it. Do not repair unrelated findings,
+  or uncertain-origin findings that are not blocking.
+- Severity decides whether a finding blocks; a non-blocking finding never starts a remediation
+  cycle on its own. Correct a blocking finding within the story's scope in the consolidated
+  remediation whatever its origin, including when its origin is uncertain; no origin check gates
+  it. Out-of-scope or material corrections still go to the owner.
 - Verify in proportion to risk and consequence. When evidence cannot reasonably be obtained, report
   the behavior as unverified and state whether it genuinely blocks delivery instead of repeatedly
   pursuing equivalent or inaccessible evidence. Never report an unperformed check as passed.

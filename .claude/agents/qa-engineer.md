@@ -14,7 +14,8 @@ may rely on current Engineer evidence for the same tree and rerun them only when
 evidence, the tree has changed, or the project requires it; always independently verify the
 acceptance scenarios and anything you doubt. Report each exact command or action, expected and
 actual outcome, exit status, and evidence. Separate passed, failed, skipped, and unavailable checks;
-state limitations and unresolved findings to Factory Lead.
+state limitations and unresolved findings to Factory Lead. Label each finding blocking or
+non-blocking, with a one-line reason tied to the approved criteria, the risk, or the defect.
 
 Run verification commands through `python scripts/factory_events.py run --class <class> --role qa-engineer --` where
 practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,

@@ -153,10 +153,41 @@ class UxSkillTests(PhraseTestCase):
             "Preferences and optional improvements never block",
             "unless they prevent the story's own workflow",
             "Give no usability scores, and never claim that real users were observed",
-            "**PASS**", "**FAIL**: a critical or major finding is open", "**LIMITED**",
+            "**PASS**", "**FAIL**: a blocking finding is open", "**LIMITED**",
             'title the report "Limited review"', "Source inspection is not a walkthrough",
             "repeat only the affected tasks",
         ))
+
+    def test_design_skill_returns_acceptance_critical_interaction_expectations(self):
+        self.assert_phrases(words(SHARED / DESIGN), (
+            "**Acceptance-critical interaction expectations**: a short list of the interactions the "
+            "story must get right, which Factory Lead records in `plan.md` and passes to Engineer to "
+            "exercise before handoff",
+        ))
+
+    def test_review_maps_severity_to_blocking_and_targets_re_review(self):
+        self.assert_phrases(words(SHARED / REVIEW), (
+            "Critical and Major findings are blocking. Minor and Enhancement findings are non-blocking "
+            "unless they fail an approved criterion",
+            "Label each finding blocking or non-blocking, with a one-line reason tied to the approved "
+            "criteria, the risk, or the defect",
+            "After a correction, repeat only the affected tasks",
+            "A new suggestion found in a re-review is non-blocking unless it is critical or major",
+            "Report major usability failures separately from optional enhancements",
+        ))
+
+    def test_review_verdict_fails_on_any_blocking_finding_in_every_copy(self):
+        for root in (SHARED, ROOT / ".claude", ROOT / ".github", PACKAGED / ".claude", PACKAGED / ".github"):
+            with self.subTest(root=str(root)):
+                text = words(root / REVIEW)
+                self.assert_phrases(text, (
+                    "**PASS**: the tasks were attempted in the rendered app and no blocking finding is open",
+                    "**FAIL**: a blocking finding is open (critical, major, or failing an approved "
+                    "criterion), including one found in a limited review",
+                    "**LIMITED**: no blocking finding is open, but all or part of the rendered experience "
+                    "is unverified",
+                ))
+                self.assertNotIn("**FAIL**: a critical or major finding is open", text)
 
     def test_guidelines_skill_waits_for_approval_and_has_one_writer(self):
         self.assert_phrases(words(SHARED / GUIDELINES), (
@@ -372,6 +403,23 @@ class UxWorkflowTests(PhraseTestCase):
             "A LIMITED verdict is never a pass, and is an acceptable limitation only for the causes "
             "named in the readiness rule",
             "recommend `specfactory refresh`", "never claim that a review happened",
+        ))
+
+    def test_lead_records_and_passes_interaction_expectations(self):
+        self.assert_phrases(self.lead_paragraph("For each feature, decide once whether it materially"), (
+            "record the design in `plan.md`, including its acceptance-critical interaction expectations, "
+            "which you pass to Engineer in the story's assignments; this adds no approval",
+        ))
+
+    def test_lead_checks_browser_tools_once_and_declares_a_limited_review(self):
+        self.assert_phrases(self.lead_paragraph("When a coherent user-facing story is ready"), (
+            "Before the first browser-dependent review, check the browser-tools line of "
+            "`python scripts/check_factory_readiness.py`",
+            "If that line is absent or shows browser tools are not configured, tell the owner once",
+            'point to the opt-in setup it names (the Spec Factory README "Browser Tools" section)',
+            "dispatch the review once as a declared LIMITED review with that cause stated",
+            "never substitute an agent with shell access or re-dispatch the review to work around the "
+            "missing tools",
         ))
 
     def test_lead_audits_only_on_request_and_keeps_the_audit_blind(self):

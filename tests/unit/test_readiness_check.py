@@ -873,6 +873,232 @@ class ReadinessCheckTests(unittest.TestCase):
         self.assertEqual(len(self.runner.calls), 2)
 
 
+BROWSER_SERVER = "playwright"
+BROWSER_SECRETS = ("PLANTED-ENV-SECRET-98765", "planted-command-xyz", "planted-arg-abc")
+PLAYWRIGHT_ENTRY = {
+    "command": BROWSER_SECRETS[1],
+    "args": [BROWSER_SECRETS[2], "--isolated"],
+    "env": {"API_TOKEN": BROWSER_SECRETS[0]},
+}
+
+
+class BrowserToolsTests(unittest.TestCase):
+    """FR-015: read-only, never-failing browser-tools readiness line."""
+
+    write = ReadinessCheckTests.write
+    write_profile = ReadinessCheckTests.write_profile
+    build_fixture = ReadinessCheckTests.build_fixture
+    run_main = ReadinessCheckTests.run_main
+    results = ReadinessCheckTests.results
+    snapshot = ReadinessCheckTests.snapshot
+
+    def setUp(self):
+        ReadinessCheckTests.setUp(self)
+        for relative in (".github/agents/ux-designer.agent.md", ".claude/agents/ux-designer.md"):
+            self.write(relative, (REPOSITORY_ROOT / relative).read_text(encoding="utf-8"))
+
+    def browser(self):
+        lines = [
+            r for r in readiness.run_checks(self.root, self.runner, self.environment, self.which)
+            if r.id == "browser-tools"
+        ]
+        return {r.finding.split(":", 1)[0]: r for r in lines}
+
+    def write_claude(self, servers=None, text=None):
+        self.write(".mcp.json", text if text is not None else json.dumps({"mcpServers": servers}))
+
+    def write_copilot(self, servers=None, text=None):
+        self.write(".vscode/mcp.json", text if text is not None else json.dumps({"servers": servers}))
+
+    def assert_not_configured(self, result, phrase):
+        self.assertEqual(result.status, readiness.NOT_VERIFIED)
+        self.assertIn(phrase, result.finding)
+        self.assertIn('README "Browser Tools"', result.next_step)
+        self.assertIn("user-level and home-directory configuration not inspected", result.finding)
+
+    def test_absent_configuration_is_not_verified_for_each_provider_with_setup_text(self):
+        results = self.browser()
+        self.assertEqual(sorted(results), ["Claude Code", "Copilot"])
+        self.assert_not_configured(results["Claude Code"], ".mcp.json not found")
+        self.assert_not_configured(results["Copilot"], ".vscode/mcp.json not found")
+        code, output = self.run_main()
+        self.assertEqual(code, 0, output)
+        self.assertIn("[NOT VERIFIED] browser-tools: Copilot: .vscode/mcp.json not found", output)
+        self.assertIn("[NOT VERIFIED] browser-tools: Claude Code: .mcp.json not found", output)
+        self.assertIn('README "Browser Tools"', output)
+        self.assertIn("Verdict: ready with limitations", output)
+
+    def test_present_server_is_info_with_live_availability_unverified(self):
+        self.write_claude({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        self.write_copilot({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        results = self.browser()
+        for label in ("Claude Code", "Copilot"):
+            with self.subTest(label=label):
+                self.assertEqual(results[label].status, readiness.INFO)
+                self.assertIn("configured", results[label].finding)
+                self.assertIn("live availability unverified", results[label].finding)
+                self.assertIn("user-level and home-directory configuration not inspected",
+                              results[label].finding)
+        self.assertIn("approval not recorded", results["Claude Code"].finding)
+
+    def test_only_providers_with_a_ux_designer_are_checked(self):
+        (self.root / ".claude/agents/ux-designer.md").unlink()
+        self.assertEqual(sorted(self.browser()), ["Copilot"])
+        (self.root / ".github/agents/ux-designer.agent.md").unlink()
+        self.assertEqual(self.browser(), {})
+
+    def test_installed_mode_checks_only_installed_providers(self):
+        files = {
+            relative: "sha256:" + "0" * 64
+            for relative in readiness.COMMON_MANAGED_FILES + readiness.CLAUDE_FILES
+        }
+        self.write(readiness.MANIFEST_PATH, json.dumps({"version": 1, "files": files}))
+        self.assertEqual(sorted(self.browser()), ["Claude Code"])
+
+    def test_wrongly_named_server_is_not_configured(self):
+        self.write_claude({"Playwright": PLAYWRIGHT_ENTRY})
+        self.write_copilot({"playwright-mcp": PLAYWRIGHT_ENTRY, "other": PLAYWRIGHT_ENTRY})
+        results = self.browser()
+        for label in ("Claude Code", "Copilot"):
+            with self.subTest(label=label):
+                self.assert_not_configured(results[label], "no server named 'playwright'")
+                self.assertIn("similarly named", results[label].finding)
+        self.write_claude(text=json.dumps({"servers": {BROWSER_SERVER: PLAYWRIGHT_ENTRY}}))
+        self.write_copilot({BROWSER_SERVER: "npx"})
+        results = self.browser()
+        self.assert_not_configured(results["Claude Code"], "has no 'mcpServers' object")
+        self.assert_not_configured(results["Copilot"], "not a usable server definition")
+
+    def test_malformed_files_never_crash_or_fail(self):
+        for text in ("{not json", "", "[]", '{"servers": [1]}', "\ufeff{", '{"a": "/* x'):
+            with self.subTest(text=text):
+                self.write_claude(text=text)
+                self.write_copilot(text=text)
+                results = self.browser()
+                self.assert_not_configured(results["Claude Code"], ".mcp.json")
+                self.assert_not_configured(results["Copilot"], ".vscode/mcp.json")
+                code, output = self.run_main()
+                self.assertEqual(code, 0, output)
+                self.assertNotIn("[FAIL]", output)
+        (self.root / ".mcp.json").unlink()
+        (self.root / ".mcp.json").mkdir()
+        self.assert_not_configured(self.browser()["Claude Code"], "could not be parsed")
+
+    def test_jsonc_copilot_configuration_is_recognised(self):
+        self.write_copilot(text=(
+            "// VS Code MCP servers\n{\n  /* browser */\n  \"servers\": {\n"
+            "    \"playwright\": {\n      \"command\": \"npx\", // pinned\n"
+            "      \"args\": [\"https://example.test/a//b\", \"--isolated\",],\n    },\n  },\n}\n"
+        ))
+        self.assertEqual(self.browser()["Copilot"].status, readiness.INFO)
+        # Claude Code's .mcp.json is strict JSON.
+        self.write_claude(text='{"mcpServers": {"playwright": {"command": "npx"}}, // c\n}')
+        self.assert_not_configured(self.browser()["Claude Code"], "could not be parsed")
+        # A commented-out server is not configured.
+        self.write_copilot(text='{"servers": {\n// "playwright": {"command": "npx"}\n}}')
+        self.assert_not_configured(self.browser()["Copilot"], "no server named 'playwright'")
+
+    def test_server_disabled_in_project_claude_settings_is_not_configured(self):
+        self.write_claude({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        for relative in (".claude/settings.json", ".claude/settings.local.json"):
+            with self.subTest(relative=relative):
+                self.write(relative, json.dumps({"disabledMcpjsonServers": [BROWSER_SERVER]}))
+                self.assert_not_configured(self.browser()["Claude Code"], "is disabled")
+                (self.root / relative).unlink()
+        self.write(".claude/settings.json", json.dumps({"enabledMcpjsonServers": [BROWSER_SERVER]}))
+        result = self.browser()["Claude Code"]
+        self.assertEqual(result.status, readiness.INFO)
+        self.assertNotIn("approval not recorded", result.finding)
+        self.write(".claude/settings.local.json", "{broken")
+        result = self.browser()["Claude Code"]
+        self.assertEqual(result.status, readiness.INFO)
+        self.assertIn(".claude/settings.local.json unreadable", result.finding)
+
+    def test_server_command_args_and_env_values_are_never_printed(self):
+        self.write_claude({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        self.write_copilot({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        _, configured = self.run_main()
+        self.write_claude({"Playwright": PLAYWRIGHT_ENTRY})
+        self.write_copilot(text=json.dumps({"servers": {"x": PLAYWRIGHT_ENTRY}}) + "{")
+        _, unconfigured = self.run_main()
+        for output in (configured, unconfigured):
+            for secret in (*BROWSER_SECRETS, "API_TOKEN"):
+                self.assertNotIn(secret, output)
+
+    def test_verdict_and_other_results_are_unchanged_by_the_check(self):
+        def summary():
+            results = readiness.run_checks(self.root, self.runner, self.environment, self.which)
+            others = [(r.id, r.status, r.finding) for r in results if r.id != "browser-tools"]
+            return readiness.verdict_for(results), others
+
+        for configured in (False, True):
+            with self.subTest(configured=configured):
+                if configured:
+                    self.write_claude({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+                with_check = summary()
+                with mock.patch.object(readiness, "check_browser_tools", return_value=[]):
+                    without_check = summary()
+                self.assertEqual(with_check, without_check)
+        (self.root / ".specify/memory/constitution.md").unlink()
+        with_check = summary()
+        with mock.patch.object(readiness, "check_browser_tools", return_value=[]):
+            self.assertEqual(with_check, summary())
+        self.assertEqual(with_check[0], readiness.VERDICT_NOT_READY)
+
+    def test_an_internal_error_is_not_verified_never_fail(self):
+        with mock.patch.object(readiness, "_check_browser_provider", side_effect=RuntimeError("x")):
+            results = self.browser()
+            code, output = self.run_main()
+        self.assertEqual({r.status for r in results.values()}, {readiness.NOT_VERIFIED})
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("[FAIL]", output)
+        with mock.patch.object(readiness, "check_browser_tools", side_effect=RuntimeError("x")):
+            code, output = self.run_main()
+        self.assertEqual(code, 0, output)
+        self.assertIn("[NOT VERIFIED] browser-tools:", output)
+
+    def test_check_writes_nothing_and_starts_no_process(self):
+        self.write_claude({BROWSER_SERVER: PLAYWRIGHT_ENTRY})
+        self.write_copilot(text='{"servers": {"playwright": {"command": "npx"},},}')
+        self.write(".claude/settings.json", json.dumps({"enableAllProjectMcpServers": True}))
+        before = self.snapshot()
+        names_before = sorted(str(p) for p in self.root.rglob("*"))
+        with mock.patch("subprocess.run", side_effect=AssertionError("subprocess.run used")), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("Popen used")):
+            readiness.check_browser_tools(self.root)
+            self.run_main()
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(sorted(str(p) for p in self.root.rglob("*")), names_before)
+
+    def test_home_directory_configuration_is_never_read(self):
+        home = Path(self.temporary_directory.name) / "home"
+        configured = json.dumps({
+            "mcpServers": {BROWSER_SERVER: PLAYWRIGHT_ENTRY},
+            "servers": {BROWSER_SERVER: PLAYWRIGHT_ENTRY},
+        })
+        for relative in (".mcp.json", ".claude.json", ".vscode/mcp.json", ".claude/settings.json",
+                         "AppData/Roaming/Code/User/mcp.json", ".config/Code/User/mcp.json"):
+            path = home / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(configured, encoding="utf-8")
+        reads = []
+        original = Path.read_text
+
+        def recording_read_text(path, *args, **kwargs):
+            reads.append(Path(path).resolve())
+            return original(path, *args, **kwargs)
+
+        overrides = {"HOME": str(home), "USERPROFILE": str(home), "APPDATA": str(home / "AppData/Roaming")}
+        with mock.patch.dict(os.environ, overrides), \
+                mock.patch.object(Path, "read_text", recording_read_text), \
+                mock.patch.object(Path, "home", side_effect=AssertionError("home read")), \
+                mock.patch("os.path.expanduser", side_effect=AssertionError("home read")):
+            results = readiness.check_browser_tools(self.root)
+        self.assertEqual({r.status for r in results}, {readiness.NOT_VERIFIED})
+        home_resolved = home.resolve()
+        self.assertEqual([p for p in reads if home_resolved in (p, *p.parents)], [])
+
+
 class InstalledRunner(FakeRunner):
     """FakeRunner that also answers the install-manifest check's `git check-ignore` query."""
 
