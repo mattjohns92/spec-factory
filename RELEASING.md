@@ -47,6 +47,21 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - Scope classification is a heuristic based on the command text; a fast run declared `full-suite` is listed as broad. An unquoted multi-word reason is cut to its first word, so quote it.
 - The comparison of the next three to five real application stories with the baseline is still to be done. Success is not claimed from fewer test runs alone.
 
+### Candidate Verification
+
+- The candidate was built and tested from commit `295c8de`. The release commit differs from it only in this file, which is not packaged.
+- `python -B -m unittest discover -s tests -t .` — **PASS**, 1048 tests, 7 skipped, exit 0, run once on a clean LF checkout at a path without spaces, so the distribution tests ran. Individual skip reasons were not printed.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check 21c9598 HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- The candidate wheel and sdist have 48 and 49 files, matching the tests' allowlists. They contain no tests, specs, release notes or local paths. All 38 bundled assets are byte-identical to their source files, and the bundle marker is `specfactory-0.8.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Installed the published v0.7.0 wheel, downloaded from its GitHub release, in disposable Spec Kit projects for Copilot, Claude and both, then ran one confirmed v0.8.0 `refresh`. The confirmation was supplied through the CLI's input function, not typed at a terminal. In each case the managed files matched a fresh v0.8.0 install (20, 19 and 35 files; 7, 7 and 13 refreshed). The constitution, `.claude/settings.json` and `.claude/settings.local.json` were unchanged, and readiness exited 0. Refresh keeping customized profiles was not re-checked for this candidate.
+- SHA-256 wheel: `edeca734c280ef641a8b8dfa45ee57122185325407d0b364acb635a7c3d8f498`.
+- SHA-256 sdist: `59f03ca200f33fc833ccf726bafaba8df0ce1d0c0b47c87ac744c2eb3cad43ab`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 027 QA — **PASS** for both stories, the first with limitations; Code Review found no blocking defect in either. All findings were non-blocking and deferred. The owner accepted both stories, with the unverified behaviour disclosed. The feature-completion run before the merge exited 1 on the distribution module's setup error, caused by the space in the repository path; that module ran in the release run above.
+
 ## v0.7.0 Release Notes
 
 - Stages verification by risk (Feature 026) for Copilot and Claude Code. Engineer runs focused checks while implementing and the broader required verification once, on the delivered tree, when the story is complete. Remediation reruns affected checks, with broader suites only when the change, an earlier failure or the risk justifies them. At readiness every required result must be newer than the code it covers. There is no cap on full-suite runs, and stronger project rules prevail.
