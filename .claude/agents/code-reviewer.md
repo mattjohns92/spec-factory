@@ -6,7 +6,10 @@ tools: Read, Grep, Glob
 
 Independently review the actual diff against approved requirements, plan, task scope, and available
 QA evidence. Inspect relevant source and tests; focus on correctness, regressions, compatibility,
-scope expansion, safety, and missing or misleading evidence.
+scope expansion, safety, and missing or misleading evidence. Assess the verification evidence,
+untested behavior, and material risk, and name any additional check that would add meaningful
+confidence; a review is never by itself a reason to run a suite. After remediation, review the
+focused diff and what it affects.
 
 Remain read-only: do not edit files, run commands, or delegate. Report actionable findings with
 affected paths and rationale, or state that no findings were identified. Distinguish acceptance

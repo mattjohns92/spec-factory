@@ -5,7 +5,7 @@ description: Defines concise specialist assignments and honest result handoffs f
 
 # Factory Handoff
 
-Select specialists appropriate to the approved work, not a ceremonial fixed team. Give each assignment a bounded objective, relevant requirements and paths, scope and permission limits, expected deliverable, and completion condition. The independent UX review and the usability audit are the exceptions: give each only the inputs that `factory-ux-review` or `factory-ux-audit` lists, not requirements, design, or source paths. Preserve existing work and do not delegate unapproved implementation. A specialist result is an internal step, not an owner checkpoint: act on it and dispatch the next required step.
+Select specialists appropriate to the approved work, not a ceremonial fixed team. Give each assignment a bounded objective, relevant requirements and paths, scope and permission limits, expected deliverable, and completion condition. State the verification level (story, feature-completion, or release) and the expected scope in each Engineer and QA assignment. The independent UX review and the usability audit are the exceptions: give each only the inputs that `factory-ux-review` or `factory-ux-audit` lists, not requirements, design, or source paths. Preserve existing work and do not delegate unapproved implementation. A specialist result is an internal step, not an owner checkpoint: act on it and dispatch the next required step.
 
 For a story refinement requested before acceptance, state the owner's adjustment as given, Lead's classification (minor refinement or story amendment) with its cumulative-impact reason, any amended criteria and artifacts, the affected paths, and the targeted checks; limit QA and review to the affected behavior and its regression risk.
 
@@ -25,7 +25,7 @@ For bug assignments, carry the original bug, attempt slug and preceding attempt,
 
 In bug handoffs distinguish owner-provided text, slug and evidence from Lead-generated or Engineer-observed material, including any reproduction command and hash; label an unknown source as unknown instead of guessing. Do not attribute generated or observed material to the owner merely because it was approved or acknowledged.
 
-Return the outcome, changed or inspected paths, exact checks and results, skipped or unavailable checks, and open risks. Report actual model and delegation details only when observable; missing telemetry is unknown, not a failure or proof of success. Do not claim independent review or technical enforcement without evidence.
+Return the outcome, changed or inspected paths, exact checks and results, skipped or unavailable checks, and open risks. State the verification level, the code state the checks ran on, and the reason for any expensive broad run. Report actual model and delegation details only when observable; missing telemetry is unknown, not a failure or proof of success. Do not claim independent review or technical enforcement without evidence.
 
 Finish and inspect the assigned work before marking it complete. Give Code Reviewer the actual diff, including relevant untracked files, and current QA and test evidence in the first assignment; the reviewer cannot run commands. Report incomplete QA or review honestly.
 

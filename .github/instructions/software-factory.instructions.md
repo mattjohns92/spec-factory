@@ -59,14 +59,34 @@ their responsibilities and tools, but must not weaken these rules.
 - Verify in proportion to risk and consequence. When evidence cannot reasonably be obtained, report
   the behavior as unverified and state whether it genuinely blocks delivery instead of repeatedly
   pursuing equivalent or inaccessible evidence. Never report an unperformed check as passed.
-- Verify in stages: run focused checks for the changed code while implementing; run the broader
-  verification the project and story require once when the coherent story is complete, against the
-  delivered tree; during remediation, run affected checks and regression coverage, with broader
-  suites only when the change, an earlier failure, or the risk justifies them (for example
-  security, data-integrity, or destructive-action changes); at readiness, every required result
-  must be no older than the last code change it covers. Nothing in Factory guidance caps how
-  often a full suite may run or removes a required check, and stronger constitution or project
-  testing rules prevail.
+- Verify in stages: run focused checks for the changed code while implementing; run story
+  verification once when the coherent story is complete, against the delivered tree; during
+  remediation, run affected checks and regression coverage, with broader suites only when the
+  change, an earlier failure, or the risk justifies them (for example security, data-integrity, or
+  destructive-action changes); at readiness, every required result must be no older than the last
+  code change it covers. Nothing in Factory guidance caps how often a full suite may run or removes
+  a required check, and stronger constitution or project testing rules prevail.
+- Verification has three levels: story, feature-completion, and release. They are defaults that
+  risk, project rules, and security obligations override. Story verification is the default during
+  a story: focused verification of the story and what it could plausibly affect, namely affected
+  unit, component, and integration checks, regression checks for directly affected behavior,
+  targeted E2E for the story's journeys where the application has E2E tests, and essential smoke
+  checks for critical shared behavior, with evidence for every approved acceptance criterion and
+  coverage of affected dependencies and plausible regressions. The full application E2E suite and
+  other expensive whole-application suites are not a story default; inexpensive whole-project
+  checks such as typecheck, lint, or a fast unit suite are acceptable at story level.
+  Feature-completion verification runs on the delivered tree of the final story of a feature
+  (whichever story is last delivered, including the only story of a single-story feature), as part
+  of that story's readiness and with no additional owner approval: the relevant feature tests, the
+  feature's E2E workflows, cross-story interactions, the application's broader regression suites,
+  and build, typecheck, and lint, as applicable. Release verification is what the application's
+  release policy and risk require before a consequential release, and is never reduced. Within a
+  story, broaden verification as the risk requires, up to the full suites, and state which risk
+  applied, when the story changes authentication or authorization, security-sensitive behavior,
+  payments or billing, data migrations or destructive operations, shared infrastructure,
+  architecture or major dependencies, a critical user workflow, or the test infrastructure, or
+  when a failure suggests a wider problem. A failing required check is never deferred to a later
+  level, and every story meets its own acceptance criteria before it is presented to the owner.
 - Report actual changed paths, commands, exit statuses, test outcomes, and remaining limitations.
   Distinguish static asset presence from live-provider verification; never claim compatibility
   without evidence from that provider's runtime.
