@@ -61,6 +61,8 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - SHA-256 sdist: `59f03ca200f33fc833ccf726bafaba8df0ce1d0c0b47c87ac744c2eb3cad43ab`.
 - Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
 - Feature 027 QA — **PASS** for both stories, the first with limitations; Code Review found no blocking defect in either. All findings were non-blocking and deferred. The owner accepted both stories, with the unverified behaviour disclosed. The feature-completion run before the merge exited 1 on the distribution module's setup error, caused by the space in the repository path; that module ran in the release run above.
+- Published 2026-12-23 UTC as [Spec Factory v0.8.0](https://github.com/mattjohns92/spec-factory/releases/tag/v0.8.0); tag points to commit `74db73575e2d932269c8d3b0472a4427227111cb`.
+- Downloaded both release assets after publication and confirmed they are byte-identical to the verified candidate artifacts above.
 
 ## v0.7.0 Release Notes
 
