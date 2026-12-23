@@ -875,6 +875,12 @@ def _record_run(root, options, command, started_at, duration_ms, status, outcome
         "tree": tree,
         "code_tree": code_tree,
     })
+    # Optional free text saying why the run was made (Feature 027): metadata only, never validated
+    # against a list, and stored only when given. Distinct from the cycle reason of `record --reason`.
+    reason = getattr(options, "reason", None)
+    reason = clip(redact_text(reason)) if isinstance(reason, str) else None
+    if reason:
+        event["reason"] = reason
     # Lead events may be appended while the check runs; "end" bounds them for clock-anomaly detection.
     event["end"] = stamp(now())
     append_event(root, event, story_dir)
@@ -1536,6 +1542,24 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     scopes = {event["id"]: check_scope(event.get("command")) for event in checks}
     whole_suite_tests = [event for event in checks if scopes[event["id"]] == "whole-suite" and _is_test_run(event)]
     whole_suite_ids = {event["id"] for event in whole_suite_tests}
+
+    def run_seconds(event):
+        value = event.get("duration_ms")
+        return value / 1000 if isinstance(value, (int, float)) and value >= 0 else None
+
+    def run_group(event):
+        """Focused, broad or other (Feature 027). Broad is a derived whole-suite test run that is also
+        expensive by declared class or duration. The whole-suite clause of `expensive` below is
+        deliberately not applied here, because it would make every whole-suite run broad."""
+        if scopes[event["id"]] == "targeted":
+            return "focused"
+        if event["id"] in whole_suite_ids and (event.get("class") in EXPENSIVE_CLASSES
+                                               or (run_seconds(event) or 0) >= EXPENSIVE_SECONDS):
+            return "broad"
+        return "other"
+
+    groups = {event["id"]: run_group(event) for event in checks}
+    full_e2e = [event for event in whole_suite_tests if _is_e2e_run(event)]
     for event in checks:
         key = event.get("command")
         before = previous.get(key)
@@ -1599,6 +1623,11 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         limitations.append(f"The derived scope is unknown for {unknown_scopes} check run(s) (command not recognised, "
                            "inline code, an option whose value may be a target, or a shortened command).")
     if checks:
+        limitations.append("Focused, broad and full-application E2E figures are derived (see D): the scope comes from "
+                           "the command text, E2E runs are detected by the declared class or the command wording, and "
+                           "a fast run declared full-suite still counts as broad. Check runs made outside "
+                           "`factory_events.py run` are not visible. A broad-run reason is free text and is not "
+                           "verified.")
         unknown_counts = sum(1 for event in checks if not isinstance(event.get("counts"), dict))
         if unknown_counts:
             limitations.append(f"Test counts are unknown for {unknown_counts} check run(s) whose runner output "
@@ -1864,6 +1893,48 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             "given targets or filters, and unknown when unsure (heuristic). Runs of the same command are "
             "equivalent whatever class was declared.")
         out("")
+
+        def timed(selected):
+            known = [run_seconds(event) for event in selected if run_seconds(event) is not None]
+            if selected and not known:
+                return "time unknown"
+            missing = len(selected) - len(known)
+            return duration(sum(known)) + (f", {missing} without a recorded duration" if missing else "")
+
+        def tally(selected):
+            return f"{len(selected)} ({timed(selected)})"
+
+        def grouped_runs(name, selected=checks):
+            return [event for event in selected if groups[event["id"]] == name]
+
+        def result_text(event):
+            text = "exit unknown" if event.get("exit") is None else f"exit {event.get('exit')}"
+            return text if event.get("outcome") in (None, "completed") else f"{text}, {event.get('outcome')}"
+
+        out(f"Focused runs: {tally(grouped_runs('focused'))}; broad runs: {tally(grouped_runs('broad'))}; other "
+            f"runs: {tally(grouped_runs('other'))}; full-application E2E runs: {len(full_e2e)} (source: recorder; "
+            f"the three groups add up to the {len(checks)} total run(s)).")
+        out("")
+        out("A focused run has the derived scope targeted. A broad run is a derived whole-suite test run that is also "
+            f"expensive: its declared class is {', '.join(EXPENSIVE_CLASSES[:-1])} or {EXPENSIVE_CLASSES[-1]}, or it "
+            f"took at least {EXPENSIVE_SECONDS} seconds (a run without a recorded duration is judged by its class "
+            "alone). A full-application E2E run is an E2E run with the derived scope whole-suite. Every other run, "
+            "including one whose scope is unknown, is counted as other. Limits: the scope is derived from the command "
+            "text; E2E runs are detected by the declared class or the command wording; a fast run declared full-suite "
+            "is still counted as broad; check runs made outside `factory_events.py run` are not visible; and a reason "
+            "is free text given when the check was run and is not verified.")
+        out("")
+        out("| Role | Runs | Time | Focused | Broad | Other | Source |")
+        out("| --- | --- | --- | --- | --- | --- | --- |")
+        present = {event.get("role") or "unknown" for event in checks}
+        for role in ["engineer", "qa-engineer"] + sorted(present - {"engineer", "qa-engineer"}):
+            mine = [event for event in checks if (event.get("role") or "unknown") == role]
+            if not mine:
+                out(f"| {role} | 0 | none recorded | 0 | 0 | 0 | recorder |")
+                continue
+            out(f"| {_cell(role)} | {len(mine)} | {timed(mine)} | {len(grouped_runs('focused', mine))} | "
+                f"{len(grouped_runs('broad', mine))} | {len(grouped_runs('other', mine))} | recorder |")
+        out("")
         out("| Class | Runs | Time | Non-zero or unknown exit | Source |")
         out("| --- | --- | --- | --- | --- |")
         for name in sorted(by_class):
@@ -1896,6 +1967,53 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             for (command, declared), group in sorted(grouped.items(), key=lambda item: (str(item[0][0]), str(item[0][1]))):
                 out(f"- `{_cell(command)}` declared {declared} in {len(group)} run(s) but its derived scope is "
                     f"{scopes[group[0]['id']]} (at {', '.join(event['ts'] for event in group)}).")
+        out("")
+        broad_runs = grouped_runs("broad")
+        if broad_runs:
+            out(f"Broad runs ({len(broad_runs)}), each with the reason recorded when it was run. A missing reason "
+                "blocks nothing and is not a finding by itself:")
+            out("")
+            out("| Start | Role | Command (declared class) | Time | Outcome | Reason |")
+            out("| --- | --- | --- | --- | --- | --- |")
+            for event in broad_runs:
+                reason = event.get("reason")
+                reason = clip(reason) if isinstance(reason, str) and reason.strip() else "no reason recorded"
+                verdict = ("unknown" if event.get("exit") is None
+                           else f"{'passed' if event.get('exit') == 0 else 'failed'} ({result_text(event)})")
+                out(f"| {event['ts']} | {_cell(event.get('role'))} | `{_cell(event.get('command'))}` "
+                    f"({_cell(event.get('class'))}) | {duration(run_seconds(event))} | {_cell(verdict)} | "
+                    f"{_cell(reason)} |")
+        else:
+            out("Broad runs: none recorded.")
+        out("")
+        failed_checks = [(index, event) for index, event in enumerate(checks) if event.get("exit") != 0]
+        if failed_checks:
+            out(f"Failed checks and what followed ({len(failed_checks)} run(s) with a non-zero or unknown exit; each "
+                "with the check runs recorded after it, up to the next run of the same command):")
+            out("")
+
+            def described(event):
+                return (f"`{event.get('command')}` ({groups[event['id']]}, {duration(run_seconds(event))}, "
+                        f"{result_text(event)})")
+
+            for index, event in failed_checks:
+                later = checks[index + 1:]
+                again = next((item for item in later if item.get("command") == event.get("command")), None)
+                between = later if again is None else later[:later.index(again)]
+                if between:
+                    followed = (f"followed by {len(between)} run(s) "
+                                + ("before the same command ran again" if again is not None
+                                   else "to the end of the record")
+                                + ": " + "; ".join(described(item) for item in between[:5])
+                                + (f"; and {len(between) - 5} more" if len(between) > 5 else ""))
+                else:
+                    followed = "no other check run was recorded " + (
+                        "before the same command ran again" if again is not None else "after it")
+                rerun = (f"The same command next ran at {again['ts']} ({result_text(again)})." if again is not None
+                         else "The same command did not run again.")
+                out(f"- {event['ts']} {event.get('role') or 'unknown'} {described(event)}: {followed}. {rerun}")
+        else:
+            out("Failed checks and what followed: no failed check runs were recorded.")
     elif telemetry_missing:
         out(f"Check telemetry missing: {len(checker_returns)} Engineer or QA return(s) were recorded, but no check "
             "runs were recorded through `factory_events.py run`. Check time, counts and repetition are unknown, "
@@ -2038,6 +2156,12 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             # unknown, not zero, when no check run has a known derived scope
             "whole_suites": len(whole_suite_tests) if checks and unknown_scopes < len(checks) else None,
             "e2e": sum(1 for event in checks if _is_e2e_run(event)) if checks else None,
+            # Feature 027: like whole-suite runs, unknown when no check run has a known derived scope
+            "focused": (sum(1 for name in groups.values() if name == "focused")
+                        if checks and unknown_scopes < len(checks) else None),
+            "broad": (sum(1 for name in groups.values() if name == "broad")
+                      if checks and unknown_scopes < len(checks) else None),
+            "full_e2e": len(full_e2e) if checks and unknown_scopes < len(checks) else None,
             "telemetry_missing": telemetry_missing,
             "unrecognised": sum(unrecognised.values()),
             "owner": len(lifecycle) if lead or lifecycle else None,
@@ -2155,6 +2279,9 @@ SUMMARY_MEASURES = (  # key, label, kind
     ("full_suites", "Full-suite runs (declared class)", "count"),
     ("whole_suites", "Whole-suite test runs (derived)", "count"),
     ("e2e", "E2E runs", "count"),
+    ("focused", "Focused runs (derived scope targeted)", "count"),
+    ("broad", "Broad runs (derived whole-suite, expensive by class or duration)", "count"),
+    ("full_e2e", "Full-application E2E runs (derived whole-suite)", "count"),
     ("owner", "Recorded owner interventions (checkpoints and resumes)", "count"),
     ("owner_wait", "Recorded owner waiting", "time"),
 )
@@ -2303,6 +2430,11 @@ def build_summary(root, files, problems, generated):
                  "and a story whose check runs all have an unknown scope is unknown); full-suite runs use the class "
                  "declared when the check was run. E2E runs are heuristic: test runs declared e2e or whose command "
                  "names e2e, Playwright or Cypress.")
+    notes.append("Focused runs have the derived scope targeted; broad runs are derived whole-suite test runs that are "
+                 f"also expensive by declared class or a duration of at least {EXPENSIVE_SECONDS} seconds (so a fast "
+                 "run declared full-suite counts as broad); full-application E2E runs are E2E runs with the derived "
+                 "scope whole-suite. All three are unknown, not zero, for a story with no check run of known scope, "
+                 "and check runs made outside `factory_events.py run` are not visible.")
     notes.append("Stories still in progress are included, so their partial durations and counts (including zero "
                  "passes for roles not yet reached) affect the averages.")
     notes.append("Only recorded events are counted; see each story's execution report for its own limitations. "
@@ -2379,6 +2511,8 @@ def _run_options(arguments):
     parser = _QuietParser(prog="factory_events.py run", add_help=False)
     parser.add_argument("--class", dest="check_class", default="unknown")
     parser.add_argument("--role")
+    # Optional value, as for `record --interrupted`: `--reason` alone keeps the class and role.
+    parser.add_argument("--reason", nargs="?", const=None, default=None)
     return parser.parse_known_args(arguments)[0]
 
 
@@ -2392,13 +2526,14 @@ def main(argv=None):
     if argv and argv[0] == "run":
         before, command = split_run_arguments(argv[1:])
         if not command:
-            print("usage: factory_events.py run --class <class> [--role <role>] -- <command...>", file=sys.stderr)
+            print("usage: factory_events.py run --class <class> [--role <role>] [--reason <text>] -- <command...>",
+                  file=sys.stderr)
             return 2
         try:
             options = _run_options(before)
         except Exception as error:
             warn(f"run options not understood ({error}); recording class unknown")
-            options = argparse.Namespace(check_class="unknown", role=None)
+            options = argparse.Namespace(check_class="unknown", role=None, reason=None)
         if options.check_class not in CLASSES:
             warn(f"unknown check class {options.check_class!r}; recorded as unknown")
         return run(root, options, command)

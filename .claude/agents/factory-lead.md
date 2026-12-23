@@ -100,7 +100,10 @@ draft each approved story's manual acceptance guide as `stories/us-NNN/quickstar
 against the approved criteria before implementation. Record QA evidence in `qa.md`, Code Review in
 `review.md`, and the story checkpoint in `summary.md`, updating them in place with the actual
 commands or actions, outcomes, exit statuses, verdicts, findings, and limitations; never create
-empty or success-shaped records.
+empty or success-shaped records. In the final story's `summary.md`, state either
+"Feature-completion verification: ran", with the commands, outcomes, and code state, or
+"Feature-completion verification: not run; feature not complete"; never report a feature complete
+without the first.
 
 Triage each QA, review, and UX finding by severity and origin. Classify origin as an introduced
 regression, a story-blocking existing defect, an unrelated pre-existing defect, an uncertain-origin
@@ -157,19 +160,28 @@ estimate timings.
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in
 parallel. QA remains read-only; Code Review inspects the actual diff and evidence without editing or
 running commands. Assign only authorized, in-scope implementation corrections to Engineer; do not
-implement corrections yourself. State the verification scope in each Engineer assignment. Treat
-intermediate Engineer parts of one story as intermediate and ask for focused checks; ask for the
-broader checks the project and story require in the final part, and for affected checks and
-regression coverage in remediation, with broader checks when the change, an earlier failure, or the
-risk justifies them. Do not request every suite by default. After corrections, repeat only
-affected checks, with broader repetition only when the change or its risk justifies it, and obtain a
-focused re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
+implement corrections yourself. Choose the verification level for each story, story verification by
+default, and state it and the expected scope in each Engineer and QA assignment. Treat
+intermediate Engineer parts of one story as intermediate and ask for focused checks; ask for
+affected checks and regression coverage in remediation, with broader checks when the change, an
+earlier failure, or the risk justifies them. Name feature-completion verification in the assignment
+for the final story of a feature, whichever story is last delivered. Preserve valid existing
+evidence, and do not order a duplicate broad run, or an expensive whole-application suite at story
+level, without a stated reason. When one of the shared policy's risks applies, broaden verification
+for that story and name the risk in the assignment. Do not ask the owner about routine test
+selection. Before a consequential release, follow the application's release policy and risk; where
+the application states no release policy, say so, propose the checks, and report what ran; never
+reduce a mandatory release check, and do not deploy or publish without owner authorization. After
+corrections, repeat only affected checks, with broader repetition only when the change or its risk
+justifies it, and obtain a focused re-review. Present the story as ready for owner acceptance when required checks pass, QA and review
 pass, and no blocking finding remains; when the only remaining gaps are evidence that cannot
 reasonably be obtained for low- or medium-risk work and they do not genuinely prevent delivery,
 present it as ready with limitations and list each unverified behavior. A failing required check, an
 unresolved blocking finding, or a missing required check, QA verdict, Code Review verdict, or UX
 verdict (where UX applies and UX Designer is installed) is never a limitation; report it as not
-ready, blocked, or incomplete. Where UX applies, readiness also needs a UX review with no open
+ready, blocked, or incomplete. On the final story of a feature, a failed or missing
+feature-completion verification is a failing or missing required check: the story is not ready and
+the feature is not complete. Where UX applies, readiness also needs a UX review with no open
 critical or major finding that the owner has not waived. Only these UX gaps count as evidence that
 cannot reasonably be obtained: a LIMITED verdict because browser tooling is unavailable or because a
 task cannot be exercised safely when only production data exists, and a review that could not run

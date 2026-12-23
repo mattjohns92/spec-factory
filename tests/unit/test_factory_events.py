@@ -1,5 +1,6 @@
 """Tests for the execution event recorder, check runner, execution report (Feature 025 US-001) and
-provider hook adapter (US-002), and cross-story summary (US-003); analytics accuracy (Feature 026 US-004)."""
+provider hook adapter (US-002), and cross-story summary (US-003); analytics accuracy (Feature 026 US-004);
+run reasons and focused and broad runs (Feature 027 US-002)."""
 
 import importlib.util
 import io
@@ -347,6 +348,60 @@ class RunnerTests(Project):
         result = self.tool("run", "--class", "mystery", "--", sys.executable, "-c", "pass")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(self.events()[-1]["class"], "unknown")
+
+    def test_reason_is_stored_clipped_and_redacted_without_changing_the_exit_status(self):
+        self.start()
+        secret = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+        cases = (("shared authentication change", 0), ("anything at all, not from a list", 4),
+                 (f"policy {secret} " + "x" * 400, 0), ("regression", 1))
+        for reason, status in cases:
+            with self.subTest(reason=reason[:30]):
+                result = self.tool("run", "--class", "e2e", "--role", "engineer", "--reason", reason, "--",
+                                   sys.executable, "-c", f"import sys; print('shown'); sys.exit({status})")
+                self.assertEqual(result.returncode, status)
+                self.assertIn("shown", result.stdout)
+                self.assertEqual(self.warnings(result), [])  # free text: never checked against a list
+        records = [event for event in self.events() if event["type"] == "check"]
+        self.assertEqual([event["exit"] for event in records], [0, 4, 0, 1])
+        self.assertEqual([(event["class"], event["role"]) for event in records], [("e2e", "engineer")] * 4)
+        self.assertEqual(records[0]["reason"], "shared authentication change")
+        self.assertEqual(records[1]["reason"], "anything at all, not from a list")
+        self.assertEqual(records[3]["reason"], "regression")
+        clipped = records[2]["reason"]
+        self.assertNotIn(secret, clipped)
+        self.assertTrue(clipped.startswith("policy [redacted] xxx"), clipped)
+        self.assertEqual(len(clipped), events_module.TEXT_LIMIT)
+        self.assertTrue(clipped.endswith("..."))
+
+    def test_run_without_a_reason_stores_no_reason_field(self):
+        self.start()
+        self.assertEqual(self.run_check(sys.executable, "-c", "pass").returncode, 0)
+        result = self.tool("run", "--class", "e2e", "--role", "engineer", "--reason=", "--", sys.executable, "-c", "pass")
+        self.assertEqual(result.returncode, 0)
+        records = [event for event in self.events() if event["type"] == "check"]
+        self.assertEqual(len(records), 2)
+        for event in records:
+            self.assertNotIn("reason", event)
+
+    def test_reason_with_no_value_keeps_the_class_role_and_exit_status(self):
+        self.start()
+        orders = (("--class", "e2e", "--role", "qa", "--reason"), ("--reason", "--class", "e2e", "--role", "qa"),
+                  ("--class", "e2e", "--reason", "--role", "qa"))
+        for status, options in zip((0, 6, 1), orders):
+            with self.subTest(options=options):
+                result = self.tool("run", *options, "--", sys.executable, "-c", f"import sys; sys.exit({status})")
+                self.assertEqual(result.returncode, status)
+                self.assertEqual(self.warnings(result), [])
+                event = self.events()[-1]
+                self.assertEqual((event["class"], event["role"], event["exit"]), ("e2e", "qa-engineer", status))
+                self.assertNotIn("reason", event)
+
+    def test_run_reason_is_separate_from_the_cycle_reason_list(self):
+        self.start()
+        result = self.tool("record", "cycle", "--reason", "shared authentication change")
+        self.assertEqual(len(self.warnings(result)), 1)  # `record --reason` still takes the fixed list only
+        self.assertEqual(self.events()[-1]["reason"], "unknown")
+        self.assertNotIn("shared authentication change", events_module.REASONS)
 
     def test_command_runs_in_the_callers_directory(self):
         self.start()
@@ -1023,6 +1078,10 @@ class SummaryTests(Project):
             "Full-suite runs (declared class)": "2 | 1 | 0.5 | 0.5 | 1",
             "Whole-suite test runs (derived)": "2 | 1 | 1.0 | 1 | 2",  # `python -m unittest` in both
             "E2E runs": "2 | 1 | 0.0 | 0 | 0",
+            # Feature 027: the 2-minute full-suite run is broad; the 30-second whole-suite unit run is other
+            "Focused runs (derived scope targeted)": "2 | 1 | 0.0 | 0 | 0",
+            "Broad runs (derived whole-suite, expensive by class or duration)": "2 | 1 | 0.5 | 0.5 | 1",
+            "Full-application E2E runs (derived whole-suite)": "2 | 1 | 0.0 | 0 | 0",
             "Recorded owner interventions (checkpoints and resumes)": "3 | 0 | 1.0 | 1 | 3",
             "Recorded owner waiting": "1 | 2 | 15m 00s | 15m 00s | 15m 00s",
         }
@@ -1034,9 +1093,9 @@ class SummaryTests(Project):
         self.assertEqual(self.row(text, "inadequate-tests"), "| inadequate-tests | 1 | 1 |")
         self.assertLess(text.index("| regression |"), text.index("| inadequate-tests |"))
         self.assertEqual(self.row(text, "002-other/us-001"),
-                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 8) + " | 1 | unknown |")
+                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 11) + " | 1 | unknown |")
         self.assertEqual(self.row(text, "001-demo/us-001"),
-                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 1 | 0 | 2 | 15m 00s |")
+                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 2 | 15m 00s |")
 
     def test_a_recorded_cycle_without_dispatches_is_counted_consistently_with_its_reason(self):
         self.write_story(Path("specs/001-demo/stories/us-001"), [
@@ -1524,6 +1583,7 @@ FIXTURE_STORIES = {  # fixture file -> story key it is reported under
     "006-us-001.jsonl": "006-second-feature/us-001",
     "old-format.jsonl": "001-sample/us-001",
     "unknown-event-type.jsonl": "001-sample/us-002",
+    "focused-and-broad.jsonl": "002-sample/us-001",  # Feature 027 US-002, planted
 }
 
 
@@ -1555,7 +1615,7 @@ class AnalyticsFixtureTests(Project):
         for name in FIXTURE_STORIES:
             for line in (FIXTURES / name).read_text(encoding="utf-8").splitlines():
                 event = json.loads(line)
-                for field in ("story", "summary", "outcome"):
+                for field in ("story", "summary", "outcome", "reason"):
                     with self.subTest(fixture=name, id=event["id"], field=field):
                         self.assertIsNone(forbidden.search(str(event.get(field) or "")))
 
@@ -1663,8 +1723,285 @@ class AnalyticsFixtureTests(Project):
         self.assertEqual(row(text, "E2E runs"), "| E2E runs | 2 | 1 | 6.0 | 6 | 12 |")
         self.assertIn("their check time and counts are unknown, not zero: `005-sample-feature/us-005`.", text)
         self.assertEqual(row(text, "005-sample-feature/us-005"),
-                         "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | unknown | unknown | unknown | "
-                         "unknown | 2 | 44m 56s |")
+                         "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | "
+                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s |")
+        # Feature 027: the new measures over the same three stories; the story without telemetry is unknown
+        self.assertEqual(row(text, "Focused runs (derived scope targeted)"),
+                         "| Focused runs (derived scope targeted) | 2 | 1 | 16.0 | 16 | 32 |")
+        self.assertEqual(row(text, "Broad runs (derived whole-suite, expensive by class or duration)"),
+                         "| Broad runs (derived whole-suite, expensive by class or duration) | 2 | 1 | 11.5 | 11.5 | 23 |")
+        self.assertEqual(row(text, "Full-application E2E runs (derived whole-suite)"),
+                         "| Full-application E2E runs (derived whole-suite) | 2 | 1 | 3.5 | 3.5 | 7 |")
+        self.assertIn("| Story | Story wall clock | Engineering passes | QA passes | Code Review passes | "
+                      "Remediation cycles | Automated check time | Full-suite runs | Whole-suite test runs | E2E runs | "
+                      "Focused runs | Broad runs | Full-application E2E runs | Recorded owner interventions | "
+                      "Recorded owner waiting |", text)
+        self.assertIn("All three are unknown, not zero, for a story with no check run of known scope", text)
+
+
+class FocusedAndBroadTests(Project):
+    """Feature 027 US-002 (SC-004): focused, broad and other runs, full-application E2E runs, check time by
+    role, broad-run reasons, and failed checks with what followed. Broad follows owner decision D1, option A."""
+
+    use_git = False
+    section = staticmethod(ReportTests.section)
+    write_events = ReportTests.write_events
+    report = ReportTests.report
+    check = staticmethod(ReportTests.check)
+    FIXTURE = "focused-and-broad.jsonl"
+    STORY = FIXTURE_STORIES[FIXTURE]
+
+    def fixture_report(self, name=FIXTURE):
+        feature, number = FIXTURE_STORIES[name].split("/")
+        target = self.root / "specs" / feature / "stories" / number / "execution-events.jsonl"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FIXTURES / name, target)
+        result = self.tool("report", FIXTURE_STORIES[name])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.warnings(result), [])
+        return target.with_name("execution-report.md").read_text(encoding="utf-8")
+
+    @staticmethod
+    def table(text, header):
+        """The data rows of the Markdown table whose header row starts with ``header``."""
+        lines = text.splitlines()
+        start = next(index for index, line in enumerate(lines) if line.startswith(header))
+        rows = []
+        for line in lines[start + 2:]:
+            if not line.startswith("|"):
+                break
+            rows.append(line)
+        return rows
+
+    def test_fixture_holds_only_neutral_planted_data(self):
+        events = [json.loads(line) for line in (FIXTURES / self.FIXTURE).read_text(encoding="utf-8").splitlines()]
+        checks = [event for event in events if event["type"] == "check"]
+        self.assertEqual(len(checks), 9)
+        self.assertEqual({event["role"] for event in checks}, {"engineer", "qa-engineer"})
+        self.assertEqual([event.get("reason") for event in checks],
+                         [None, None, None, "shared authentication change", None, None, None, None, "project policy"])
+        self.assertEqual({event["story"] for event in events}, {self.STORY})
+        for event in events:  # nothing but the known fields: no output, file contents or environment values
+            self.assertLessEqual(set(event), {"id", "ts", "session", "provider", "story", "type", "role", "purpose",
+                                              "summary", "outcome", "class", "command", "duration_ms", "exit",
+                                              "counts", "tree", "code_tree", "end", "reason"})
+            self.assertNotRegex(json.dumps(event), r"(?i)token|secret|password|://|[A-Za-z]:\\\\|/home/|/Users/")
+
+    def test_fixture_report_has_the_exact_focused_broad_and_role_values(self):
+        text = self.fixture_report()
+        checks = self.section(text, "D")
+        # existing values are still shown
+        self.assertIn("Total runs: 9; measured time: 21m 22s; declared full-suite runs: 0; repeated commands: 2; "
+                      "failed runs (non-zero or unknown exit): 2;", checks)
+        self.assertIn("Whole-suite test runs (derived): 4; E2E runs: 5;", checks)
+        # 4 + 3 + 2 = 9 runs and 2m 17s + 18m 30s + 35s = 21m 22s
+        self.assertIn("Focused runs: 4 (2m 17s); broad runs: 3 (18m 30s); other runs: 2 (35s); full-application E2E "
+                      "runs: 2 (source: recorder; the three groups add up to the 9 total run(s)).", checks)
+        self.assertEqual(self.table(checks, "| Role | Runs | Time |"), [
+            "| engineer | 7 | 19m 02s | 3 | 2 | 2 | recorder |",
+            "| qa-engineer | 2 | 2m 20s | 1 | 1 | 0 | recorder |",
+        ])
+        self.assertEqual(self.table(checks, "| Start | Role | Command (declared class) |"), [
+            "| 2026-12-21T10:20:00.000Z | engineer | `npm run test:e2e` (e2e) | 9m 00s | failed (exit 1) | "
+            "shared authentication change |",
+            "| 2026-12-21T10:35:00.000Z | engineer | `npm run test:e2e` (e2e) | 8m 00s | passed (exit 0) | "
+            "no reason recorded |",
+            "| 2026-12-21T10:52:00.000Z | qa-engineer | `npm run test:integration` (integration) | 1m 30s | "
+            "passed (exit 0) | project policy |",
+        ])
+        self.assertEqual(text.count("no reason recorded"), 1)  # only the one broad run without a reason
+        # the fast whole-suite unit run and the typecheck are other; no targeted run is asked for a reason
+        broad = "\n".join(self.table(checks, "| Start | Role | Command (declared class) |"))
+        for command in ("npm run test:unit", "npx tsc --noEmit", "npx vitest run", "npx playwright test"):
+            self.assertNotIn(command, broad)
+        failed = [line for line in checks.splitlines() if line.startswith("- 2026-12-21T")
+                  and ("followed by" in line or "no other check run" in line)]
+        self.assertEqual(failed, [
+            "- 2026-12-21T10:20:00.000Z engineer `npm run test:e2e` (broad, 9m 00s, exit 1): followed by 2 run(s) "
+            "before the same command ran again: `npx playwright test tests/e2e/sign-in.spec.ts` (focused, 40s, exit 1); "
+            "`npx playwright test tests/e2e/sign-in.spec.ts` (focused, 35s, exit 0). The same command next ran at "
+            "2026-12-21T10:35:00.000Z (exit 0).",
+            "- 2026-12-21T10:30:00.000Z engineer `npx playwright test tests/e2e/sign-in.spec.ts` (focused, 40s, "
+            "exit 1): no other check run was recorded before the same command ran again. The same command next ran "
+            "at 2026-12-21T10:32:00.000Z (exit 0).",
+        ])
+        self.assertIn("Failed checks and what followed (2 run(s) with a non-zero or unknown exit;", checks)
+
+    def test_limits_are_disclosed_in_sections_d_and_g(self):
+        text = self.fixture_report()
+        checks, limits = self.section(text, "D"), self.section(text, "G")
+        for phrase in ("the scope is derived from the command text",
+                       "E2E runs are detected by the declared class or the command wording",
+                       "a fast run declared full-suite is still counted as broad",
+                       "check runs made outside `factory_events.py run` are not visible",
+                       "a reason is free text given when the check was run and is not verified",
+                       "its declared class is component, integration, e2e, full-suite or build, or it took at least "
+                       "60 seconds",
+                       "A missing reason blocks nothing and is not a finding by itself"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, checks)
+        self.assertIn("- Focused, broad and full-application E2E figures are derived (see D): the scope comes from the "
+                      "command text, E2E runs are detected by the declared class or the command wording, and a fast "
+                      "run declared full-suite still counts as broad. Check runs made outside `factory_events.py run` "
+                      "are not visible. A broad-run reason is free text and is not verified.", limits)
+
+    def test_broad_needs_a_whole_suite_test_run_that_is_expensive_by_class_or_duration(self):
+        def at(minute):
+            return f"2026-12-18T10:{minute:02d}:00.000Z"
+        self.write_events([
+            {"ts": at(0), "type": "dispatch", "role": "engineer", "purpose": "initial"},
+            # other: whole-suite test runs that are not expensive (the rejected option B would list them)
+            self.check(at(1), "t1", command="npm run test:unit", check_class="focused-unit", duration_ms=20000),
+            self.check(at(2), "t2", command="npm test", check_class="other", duration_ms=59999),
+            # broad by duration alone, and by class alone (a fast run declared full-suite: disclosed limit)
+            self.check(at(3), "t3", command="npm run test:unit", check_class="focused-unit", duration_ms=60000),
+            self.check(at(5), "t4", command="python -m unittest", check_class="full-suite", duration_ms=5000),
+            # other: expensive by class and duration but the scope is unknown, or not a test run
+            self.check(at(6), "t5", command="some-tool --flag", check_class="e2e", duration_ms=600000),
+            self.check(at(17), "t6", command="npx tsc --noEmit", check_class="build", duration_ms=90000),
+            # focused: targeted, however slow or whatever class
+            self.check(at(19), "t7", command="npx playwright test tests/e2e/a.spec.ts", check_class="e2e",
+                       duration_ms=300000, role=None),
+            # full-application E2E by command wording, but fast and not declared expensive: counted, not broad
+            self.check(at(25), "t8", command="npx playwright test", check_class="other", duration_ms=30000,
+                       role="reviewer"),
+            {"ts": at(40), "type": "return", "role": "engineer", "outcome": "done"},
+        ])
+        checks = self.section(self.report(), "D")
+        self.assertIn("Focused runs: 1 (5m 00s); broad runs: 2 (1m 05s); other runs: 5 (13m 20s); full-application "
+                      "E2E runs: 1 (source: recorder; the three groups add up to the 8 total run(s)).", checks)
+        self.assertEqual(self.table(checks, "| Start | Role | Command (declared class) |"), [
+            f"| {at(3)} | engineer | `npm run test:unit` (focused-unit) | 1m 00s | passed (exit 0) | no reason recorded |",
+            f"| {at(5)} | engineer | `python -m unittest` (full-suite) | 5.0s | passed (exit 0) | no reason recorded |",
+        ])
+        # Engineering and QA are always listed; other roles and runs without a role follow
+        self.assertEqual(self.table(checks, "| Role | Runs | Time |"), [
+            "| engineer | 6 | 13m 55s | 0 | 2 | 4 | recorder |",
+            "| qa-engineer | 0 | none recorded | 0 | 0 | 0 | recorder |",
+            "| code-reviewer | 1 | 30s | 0 | 0 | 1 | recorder |",
+            "| unknown | 1 | 5m 00s | 1 | 0 | 0 | recorder |",
+        ])
+        self.assertIn("Failed checks and what followed: no failed check runs were recorded.", checks)
+        result = self.tool("summary")
+        self.assertEqual(SummaryTests.row(result.stdout, "001-demo/us-001"),
+                         "| 001-demo/us-001 | 40m 00s | 1 | 0 | 0 | 0 | 19m 25s | 1 | 5 | 3 | 1 | 2 | 1 | 0 | unknown |")
+
+    def test_reasons_are_shown_as_recorded_and_never_invented(self):
+        long_reason = "why " * 80
+        events = [
+            self.check("2026-12-18T10:01:00.000Z", "t1", command="npm run test:e2e", check_class="e2e", exit=2),
+            self.check("2026-12-18T10:05:00.000Z", "t2", command="npm run test:e2e", check_class="e2e"),
+            self.check("2026-12-18T10:09:00.000Z", "t3", command="npm run test:e2e", check_class="e2e"),
+            self.check("2026-12-18T10:13:00.000Z", "t4", command="npm run test:e2e", check_class="e2e"),
+            self.check("2026-12-18T10:17:00.000Z", "t5", command="npx vitest run tests/unit/a.test.ts",
+                       check_class="focused-unit", exit=1),
+        ]
+        events[0]["reason"] = "critical | regression found"
+        events[1]["reason"] = "   "
+        events[2]["reason"] = 7  # not text: a foreign recorder
+        events[3]["reason"] = long_reason
+        events[4]["reason"] = "targeted runs may carry one, and it is simply not listed"
+        events[2].pop("exit")
+        events[2].pop("duration_ms")
+        self.write_events(events)
+        text = self.report()
+        rows = self.table(self.section(text, "D"), "| Start | Role | Command (declared class) |")
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(rows[0].endswith("| 2m 00s | failed (exit 2) | critical \\| regression found |"), rows[0])
+        self.assertTrue(rows[1].endswith("| passed (exit 0) | no reason recorded |"), rows[1])
+        self.assertTrue(rows[2].endswith("| unknown | unknown | no reason recorded |"), rows[2])
+        self.assertTrue(rows[3].endswith("| " + events_module.clip(long_reason) + " |"), rows[3])
+        self.assertNotIn("simply not listed", text)
+        checks = self.section(text, "D")
+        self.assertIn("Focused runs: 1 (2m 00s); broad runs: 4 (6m 00s, 1 without a recorded duration); other runs: "
+                      "0 (0.0s); full-application E2E runs: 4", checks)
+        self.assertIn("- 2026-12-18T10:01:00.000Z engineer `npm run test:e2e` (broad, 2m 00s, exit 2): no other check "
+                      "run was recorded before the same command ran again. The same command next ran at "
+                      "2026-12-18T10:05:00.000Z (exit 0).", checks)
+        self.assertIn("- 2026-12-18T10:09:00.000Z engineer `npm run test:e2e` (broad, unknown, exit unknown): no other "
+                      "check run was recorded before the same command ran again.", checks)
+        self.assertIn("- 2026-12-18T10:17:00.000Z engineer `npx vitest run tests/unit/a.test.ts` (focused, 2m 00s, "
+                      "exit 1): no other check run was recorded after it. The same command did not run again.", checks)
+
+    def test_many_runs_after_a_failure_are_listed_up_to_five(self):
+        events = [self.check("2026-12-18T10:00:00.000Z", "t0", command="npm run test:e2e", check_class="e2e", exit=1)]
+        events += [self.check(f"2026-12-18T10:{minute:02d}:00.000Z", f"t{minute}", check_class="focused-unit",
+                              command=f"npx vitest run tests/unit/{minute}.test.ts", duration_ms=1000)
+                   for minute in range(5, 12)]
+        self.write_events(events)
+        line = next(line for line in self.section(self.report(), "D").splitlines()
+                    if line.startswith("- 2026-12-18T10:00:00.000Z"))
+        self.assertIn("followed by 7 run(s) to the end of the record: ", line)
+        self.assertEqual(line.count("npx vitest run"), 5)
+        self.assertTrue(line.endswith("; and 2 more. The same command did not run again."), line)
+
+    def test_records_made_before_this_feature_still_report_with_no_reason_recorded(self):
+        old = self.fixture_report("old-format.jsonl")
+        checks = self.section(old, "D")
+        self.assertIn("Focused runs: 0 (0.0s); broad runs: 1 (1m 00s); other runs: 0 (0.0s); full-application E2E "
+                      "runs: 0", checks)
+        self.assertEqual(self.table(checks, "| Start | Role | Command (declared class) |"), [
+            "| 2026-11-02T09:20:00.000Z | engineer | `python -m unittest` (full-suite) | 1m 00s | passed (exit 0) | "
+            "no reason recorded |"])
+        self.assertIn("| `python -m unittest` | 1m 00s | 0 | unknown | first run |", checks)  # existing row unchanged
+        unknown = self.fixture_report("unknown-event-type.jsonl")
+        self.assertIn("Broad runs: none recorded.", self.section(unknown, "D"))
+        self.assertIn("3 event(s) of a type this version does not recognise were ignored", self.section(unknown, "G"))
+        expected = {"006-us-001.jsonl": ("Focused runs: 20 (29m 36s); broad runs: 13 (1h 37m); other runs: 21 "
+                                         "(20m 43s); full-application E2E runs: 3", 13, 54),
+                    "005-us-004.jsonl": ("Focused runs: 12 (6m 28s); broad runs: 10 (30m 35s); other runs: 26 "
+                                         "(5m 05s); full-application E2E runs: 4", 10, 48)}
+        for name, (line, broad, total) in expected.items():
+            with self.subTest(fixture=name):
+                checks = self.section(self.fixture_report(name), "D")
+                self.assertIn(line, checks)
+                self.assertIn(f"Total runs: {total};", checks)
+                rows = self.table(checks, "| Start | Role | Command (declared class) |")
+                self.assertEqual(len(rows), broad)
+                for row in rows:
+                    self.assertTrue(row.endswith("| no reason recorded |"), row)
+
+    def test_missing_check_telemetry_shows_no_focused_or_broad_figures(self):
+        text = self.fixture_report("005-us-005.jsonl")
+        checks = self.section(text, "D")
+        self.assertIn("Check telemetry missing", checks)
+        for absent in ("Focused runs", "Broad runs", "broad runs", "Failed checks and what followed",
+                       "no reason recorded"):
+            self.assertNotIn(absent, text)
+
+    def test_summary_shows_the_new_measures_and_unknown_where_records_cannot_support_them(self):
+        for name in (self.FIXTURE, "old-format.jsonl", "005-us-005.jsonl"):
+            self.fixture_report(name)
+            feature, number = FIXTURE_STORIES[name].split("/")
+            (self.root / "specs" / feature / "stories" / number / "execution-report.md").unlink()
+        # a story whose only check run has an unknown scope: unknown, not zero
+        (self.root / "specs" / "003-sample" / "stories" / "us-001").mkdir(parents=True)
+        (self.root / "specs" / "003-sample" / "stories" / "us-001" / "execution-events.jsonl").write_text(
+            json.dumps({"id": "u1", "session": "s1", "provider": "claude", "story": "003-sample/us-001",
+                        **self.check("2026-12-18T10:01:00.000Z", "t1", command="some-tool --flag", check_class="e2e")})
+            + "\n", encoding="utf-8")
+        before = {path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        result = self.tool("summary")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual({path: path.read_bytes() for path in self.root.rglob("*") if path.is_file()}, before)
+        text, row = result.stdout, SummaryTests.row
+        self.assertIn("from 4 story record(s)", text)
+        self.assertEqual(row(text, "Focused runs (derived scope targeted)"),
+                         "| Focused runs (derived scope targeted) | 2 | 2 | 2.0 | 2 | 4 |")
+        self.assertEqual(row(text, "Broad runs (derived whole-suite, expensive by class or duration)"),
+                         "| Broad runs (derived whole-suite, expensive by class or duration) | 2 | 2 | 2.0 | 2 | 4 |")
+        self.assertEqual(row(text, "Full-application E2E runs (derived whole-suite)"),
+                         "| Full-application E2E runs (derived whole-suite) | 2 | 2 | 1.0 | 1 | 2 |")
+        self.assertEqual(row(text, self.STORY),
+                         f"| {self.STORY} | 1h 00m | 1 | 1 | 0 | 0 | 21m 22s | 0 | 4 | 5 | 4 | 3 | 2 | 1 | unknown |")
+        self.assertEqual(row(text, "001-sample/us-001"),
+                         "| 001-sample/us-001 | 1h 05m | 2 | 0 | 0 | 1 | 1m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 1 | unknown |")
+        self.assertEqual(row(text, "003-sample/us-001"),
+                         "| 003-sample/us-001 | unknown | unknown | unknown | unknown | unknown | 2m 00s | 0 | unknown | "
+                         "1 | unknown | unknown | unknown | unknown | unknown |")
+        self.assertEqual(row(text, "005-sample-feature/us-005"),
+                         "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | "
+                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s |")
 
 
 class CheckScopeTests(unittest.TestCase):
@@ -2037,6 +2374,8 @@ class ProfileTests(unittest.TestCase):
     LEADS = (".claude/agents/factory-lead.md", ".github/agents/factory-lead.agent.md")
     CHECKERS = (".claude/agents/engineer.md", ".claude/agents/qa-engineer.md",
                 ".github/agents/engineer.agent.md", ".github/agents/qa-engineer.agent.md")
+    REASON_SENTENCE = ("For an expensive whole-application run during story work, add `--reason` with a few words "
+                       "saying why; the reason is metadata for the execution report, never an approval request.")
 
     def copies(self, relative):
         return (REPOSITORY_ROOT / relative, PACKAGED / relative)
@@ -2087,9 +2426,38 @@ class ProfileTests(unittest.TestCase):
                     self.assertIn(f"python scripts/factory_events.py run --class <class> --role {role} --` where practical",
                                   text)
                     self.assertIn("does not change which checks are required", text)
+                    # Feature 027 US-002: one sentence, directly after the runner sentence
+                    self.assertEqual(text.count(self.REASON_SENTENCE), 1)
+                    self.assertIn("does not change which checks are required. " + self.REASON_SENTENCE
+                                  + " If the script is absent, run checks directly.", text)
+                    self.assertEqual(text.count("--reason"), 1)
                     if role == "qa-engineer":
                         self.assertIn("runner's analytics append is the sanctioned exception to the no-write rule",
                                       text)
+
+    def test_run_reason_is_metadata_and_sets_no_threshold_gate_or_cap(self):
+        sentence = self.REASON_SENTENCE.lower()
+        self.assertNotRegex(sentence, r"\d")  # no numeric threshold
+        for word in ("must", "approval required", "before running", "full suite", "full-suite", "once", "at most",
+                     "only when"):
+            self.assertNotIn(word, sentence)
+        for relative in (".claude/agents/factory-lead.md", ".github/agents/factory-lead.agent.md",
+                         ".claude/agents/code-reviewer.md", ".github/agents/code-reviewer.agent.md"):
+            for path in self.copies(relative):
+                with self.subTest(path=str(path)):
+                    self.assertNotIn(self.REASON_SENTENCE, words(path))
+
+    def test_readme_documents_the_optional_run_reason_and_the_new_report_measures(self):
+        prose = words(REPOSITORY_ROOT / "README.md")
+        for phrase in ('add `--reason "<a few words>"` before the `--` to record why it was made',
+                       "The reason is optional free text, shortened and redacted like the summaries; it is metadata "
+                       "for the report, never an approval request, and it never changes the exit status.",
+                       'each broad run with its reason or "no reason recorded"',
+                       "so a fast run declared `full-suite` still counts as broad",
+                       "E2E runs, focused runs, broad runs, full-application E2E runs, and recorded owner "
+                       "interventions and waiting"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, prose)
 
     def test_code_reviewer_is_unchanged_by_analytics(self):
         for relative in (".claude/agents/code-reviewer.md", ".github/agents/code-reviewer.agent.md"):

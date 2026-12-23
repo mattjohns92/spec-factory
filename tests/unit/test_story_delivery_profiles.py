@@ -921,8 +921,8 @@ class StagedVerificationProfileTests(unittest.TestCase):
 
     STAGES = (
         "run focused checks for the changed code while implementing",
-        "run the broader verification the project and story require once when the coherent story "
-        "is complete, against the delivered tree",
+        "run story verification once when the coherent story is complete, against the delivered "
+        "tree",
         "during remediation, run affected checks and regression coverage, with broader suites only "
         "when the change, an earlier failure, or the risk justifies them",
     )
@@ -931,6 +931,20 @@ class StagedVerificationProfileTests(unittest.TestCase):
         "or the risk justifies them (for example security, data-integrity, or destructive-action "
         "changes)"
     )
+    # Feature 027 US-001: the 026 sentences that read as "every suite" are replaced, not kept.
+    REPLACED = (
+        "the broader verification the project and story require",
+        "leave the broader verification to the final part",
+        "follow the verification scope stated in the assignment",
+        "why a broader suite was or was not run",
+        "state the verification scope in each engineer assignment",
+        "ask for the broader checks the project and story require in the final part",
+        "do not request every suite by default",
+    )
+
+    def assert_replaced_sentences_absent(self, path):
+        text = normalized(path)
+        self.assertEqual([phrase for phrase in self.REPLACED if phrase in text], [], str(path))
 
     def assert_phrases(self, path, phrases):
         text = normalized(path)
@@ -947,6 +961,7 @@ class StagedVerificationProfileTests(unittest.TestCase):
                     "required check",
                     self.PROJECT_RULES_PREVAIL,
                 ))
+                self.assert_replaced_sentences_absent(path)
 
     def test_root_policy_copies_match_packaged_outputs(self):
         for path in POLICY_OUTPUTS:
@@ -964,33 +979,37 @@ class StagedVerificationProfileTests(unittest.TestCase):
                     "and state why",
                     "at readiness, have results for every required check that are no older than "
                     "the last code change they cover",
-                    "follow the verification scope stated in the assignment; an intermediate part "
-                    "of a story is not story completion, so run focused checks for it and leave the "
-                    "broader verification to the final part",
+                    "follow the verification level and scope stated in the assignment; an "
+                    "intermediate part of a story is not story completion, so run focused checks "
+                    "for it",
                     self.PROJECT_RULES_PREVAIL,
                     "nothing here caps full-suite runs or removes a required check",
                     "investigate or narrow a failing check before rerunning it unchanged",
                     "one deliberate rerun to test for flakiness is acceptable",
                     "run expensive suites one at a time unless the project states parallel runs "
                     "are safe",
-                    "state which checks ran, on what code state (commit plus uncommitted changes), "
-                    "and why a broader suite was or was not run",
+                    "state which checks ran, at which verification level, on what code state "
+                    "(commit plus uncommitted changes), and why an expensive broad run was or was "
+                    "not made",
                     "deliver the coherent assigned story, including its tasks, tests, and "
                     "integration, rather than stopping after each task",
                 ))
+                self.assert_replaced_sentences_absent(path)
 
     def test_lead_copies_state_engineer_verification_scope(self):
         for path in role_copies("lead"):
             with self.subTest(path=str(path)):
                 self.assert_phrases(path, (
-                    "state the verification scope in each engineer assignment",
+                    "choose the verification level for each story, story verification by default, "
+                    "and state it and the expected scope in each engineer and qa assignment",
                     "treat intermediate engineer parts of one story as intermediate and ask for "
                     "focused checks",
-                    "ask for the broader checks the project and story require in the final part",
                     "affected checks and regression coverage in remediation, with broader checks "
                     "when the change, an earlier failure, or the risk justifies them",
-                    "do not request every suite by default",
+                    "do not order a duplicate broad run, or an expensive whole-application suite at "
+                    "story level, without a stated reason",
                 ))
+                self.assert_replaced_sentences_absent(path)
 
     def test_claude_lead_copies_limit_repetition_after_corrections(self):
         for root in (ROOT, ROOT / PACKAGED_ASSETS):
@@ -1014,11 +1033,13 @@ class StagedVerificationProfileTests(unittest.TestCase):
 
     def test_no_continuous_all_suite_or_capped_full_suite_defaults(self):
         cap = re.compile(
-            r"\b(?:at most|no more than|only once|once per (?:story|part|cycle)|twice|maximum|"
-            r"limited to|limit of)\b"
+            r"\b(?:at most|no more than|only once|once per (?:story|part|cycle|feature)|twice|"
+            r"maximum|limited to|limit of)\b"
         )
         continuous = re.compile(r"checks? continuously|continuously while (?:developing|implementing)")
-        paths = policy_copies() + [path for role in STAGED_ROLES for path in role_copies(role)]
+        # Feature 027 US-001: every level-bearing asset, including Code Reviewer and the handoff skill.
+        paths = level_assets()
+        self.assertEqual(len(paths), 5 + 16 + 5)
         for path in paths:
             with self.subTest(path=str(path)):
                 text = normalized(path)
@@ -1026,9 +1047,14 @@ class StagedVerificationProfileTests(unittest.TestCase):
                 self.assertNotIn("must be current", text)
                 self.assertNotIn("have current results", text)
                 self.assertNotIn("all suites", text)
+                self.assertNotIn("once per feature", text)
                 for sentence in re.split(r"(?<=[.;])\s", text):
                     if "full suite" in sentence or "full-suite" in sentence:
                         self.assertIsNone(cap.search(sentence), sentence)
+
+    def test_cap_pattern_rejects_a_full_suite_limited_per_feature(self):
+        cap = re.compile(r"\bonce per (?:story|part|cycle|feature)\b")
+        self.assertIsNotNone(cap.search("run the full suite once per feature"))
 
     def test_high_tier_failure_cases_remain_covered_by_the_wording(self):
         # A project rule requiring full suites prevails over the staged default.
@@ -1074,6 +1100,21 @@ ROLE_COPIES = {
 
 def copies(role):
     return [root / path for path in ROLE_COPIES[role] for root in (ROOT, ROOT / PACKAGED_ASSETS)]
+
+
+HANDOFF_SKILL = Path("skills/factory-handoff/SKILL.md")
+
+
+def handoff_copies():
+    found = [ROOT / "factory-source/shared" / HANDOFF_SKILL]
+    for provider in (".claude", ".github"):
+        found += [ROOT / provider / HANDOFF_SKILL, ROOT / PACKAGED_ASSETS / provider / HANDOFF_SKILL]
+    return found
+
+
+def level_assets():
+    """Every asset that carries verification-level wording: policy, four roles, handoff skill."""
+    return policy_copies() + [path for role in ROLE_COPIES for path in copies(role)] + handoff_copies()
 
 
 def triage_rows():
@@ -1323,3 +1364,423 @@ class FindingTriageProfileTests(unittest.TestCase):
                     "tell the owner once",
                     "never substitute an agent with shell access or re-dispatch the review",
                 ))
+
+
+# Feature 027 US-001: six representative assignments, each mapped to the rule wording that must
+# exist for it, keyed by the asset group that carries the rule (policy, a role, or the handoff skill).
+REPRESENTATIVE_ASSIGNMENTS = {
+    "ordinary story": {
+        "policy": (
+            "story verification is the default during a story",
+            "the full application e2e suite and other expensive whole-application suites are not a "
+            "story default",
+            "inexpensive whole-project checks such as typecheck, lint, or a fast unit suite are "
+            "acceptable at story level",
+        ),
+        "lead": (
+            "choose the verification level for each story, story verification by default, and "
+            "state it and the expected scope in each engineer and qa assignment",
+            "do not ask the owner about routine test selection",
+        ),
+        "engineer": (
+            "follow the verification level and scope stated in the assignment",
+            "prefer the application's existing targeted commands and the test runner's filters",
+        ),
+        "qa": ("for broad suites, you may rely on current engineer evidence for the same tree",),
+        "handoff": (
+            "state the verification level (story, feature-completion, or release) and the "
+            "expected scope in each engineer and qa assignment",
+        ),
+    },
+    "risky story": {
+        "policy": (
+            "broaden verification as the risk requires, up to the full suites, and state which "
+            "risk applied",
+            "authentication or authorization",
+        ),
+        "lead": (
+            "when one of the shared policy's risks applies, broaden verification for that story "
+            "and name the risk in the assignment",
+        ),
+        "qa": ("expand testing when the risk or a suspicious result justifies it",),
+    },
+    "final story": {
+        "policy": (
+            "feature-completion verification runs on the delivered tree of the final story of a "
+            "feature",
+            "with no additional owner approval",
+        ),
+        "lead": (
+            "name feature-completion verification in the assignment for the final story of a "
+            "feature, whichever story is last delivered",
+            '"feature-completion verification: ran", with the commands, outcomes, and code state',
+            '"feature-completion verification: not run; feature not complete"',
+        ),
+        "engineer": (
+            "when the assignment names feature-completion verification (the final story of a "
+            "feature), run it on the delivered tree and report the commands and outcomes",
+        ),
+    },
+    "small remediation": {
+        "policy": ("during remediation, run affected checks and regression coverage",),
+        "lead": (
+            "affected checks and regression coverage in remediation",
+            "preserve valid existing evidence",
+        ),
+        "qa": (
+            "a re-check after remediation covers the corrected defect, the affected regression "
+            "paths, and the actual change, not the whole pass",
+        ),
+        "reviewer": ("after remediation, review the focused diff and what it affects",),
+    },
+    "release preparation": {
+        "policy": (
+            "release verification is what the application's release policy and risk require "
+            "before a consequential release, and is never reduced",
+        ),
+        "lead": (
+            "where the application states no release policy, say so, propose the checks, and "
+            "report what ran",
+            "never reduce a mandatory release check, and do not deploy or publish without owner "
+            "authorization",
+        ),
+    },
+    "project full-suite rule": {
+        "policy": (
+            "they are defaults that risk, project rules, and security obligations override",
+            "nothing in factory guidance caps how often a full suite may run or removes a "
+            "required check",
+            "stronger constitution or project testing rules prevail",
+        ),
+        "engineer": (
+            "stronger constitution or project testing rules prevail, and nothing here caps "
+            "full-suite runs or removes a required check",
+        ),
+        "qa": ("or the project requires it",),
+    },
+}
+
+
+def group_copies(group):
+    if group == "policy":
+        return policy_copies()
+    if group == "handoff":
+        return handoff_copies()
+    return copies(group)
+
+
+class VerificationLevelProfileTests(unittest.TestCase):
+    """Feature 027 US-001: story, feature-completion and release verification (FR-001 to FR-014)."""
+
+    LEVELS = "verification has three levels: story, feature-completion, and release"
+    POLICY = (
+        LEVELS,
+        "they are defaults that risk, project rules, and security obligations override",
+        "story verification is the default during a story: focused verification of the story and "
+        "what it could plausibly affect",
+        "affected unit, component, and integration checks, regression checks for directly affected "
+        "behavior, targeted e2e for the story's journeys where the application has e2e tests, and "
+        "essential smoke checks for critical shared behavior",
+        "with evidence for every approved acceptance criterion and coverage of affected "
+        "dependencies and plausible regressions",
+        "the full application e2e suite and other expensive whole-application suites are not a "
+        "story default",
+        "inexpensive whole-project checks such as typecheck, lint, or a fast unit suite are "
+        "acceptable at story level",
+        "feature-completion verification runs on the delivered tree of the final story of a "
+        "feature (whichever story is last delivered, including the only story of a single-story "
+        "feature), as part of that story's readiness and with no additional owner approval",
+        "the relevant feature tests, the feature's e2e workflows, cross-story interactions, the "
+        "application's broader regression suites, and build, typecheck, and lint, as applicable",
+        "release verification is what the application's release policy and risk require before a "
+        "consequential release, and is never reduced",
+    )
+    BROADEN = (
+        "within a story, broaden verification as the risk requires, up to the full suites, and "
+        "state which risk applied"
+    )
+    RISKS = (
+        "authentication or authorization",
+        "security-sensitive behavior",
+        "payments or billing",
+        "data migrations or destructive operations",
+        "shared infrastructure",
+        "architecture or major dependencies",
+        "a critical user workflow",
+        "the test infrastructure",
+        "when a failure suggests a wider problem",
+    )
+    NEVER_DEFERRED = "a failing required check is never deferred to a later level"
+    OWN_CRITERIA = (
+        "every story meets its own acceptance criteria before it is presented to the owner"
+    )
+    PREVAIL = "stronger constitution or project testing rules prevail"
+    NO_CAP = "nothing in factory guidance caps how often a full suite may run or removes a required check"
+    RAN = '"feature-completion verification: ran", with the commands, outcomes, and code state'
+    NOT_RUN = '"feature-completion verification: not run; feature not complete"'
+    # Wording that would move testing to the end of a feature, or defer a failure to a later level.
+    END_OF_FEATURE = re.compile(
+        r"\b(?:defer|leave|move|postpone|save|keep)\w*\b[^.;]*\b(?:test|check|verif|suite)\w*[^.;]*"
+        r"\b(?:to|until|for) (?:the end of (?:the|a) feature|feature completion|the final story|"
+        r"release)\b"
+    )
+
+    def assert_phrases(self, path, phrases):
+        text = normalized(path)
+        self.assertEqual([phrase for phrase in phrases if phrase not in text], [], str(path))
+
+    def test_policy_copies_define_the_three_levels_in_one_bullet(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (*self.POLICY, self.BROADEN, *self.RISKS,
+                                           self.NEVER_DEFERRED, self.OWN_CRITERIA))
+                bullets = [
+                    " ".join(bullet.lower().split())
+                    for bullet in re.split(r"\n- ", path.read_text(encoding="utf-8"))
+                ]
+                defining = [bullet for bullet in bullets if self.LEVELS in bullet]
+                self.assertEqual(len(defining), 1)
+                bullet = defining[0].split(" ## ")[0]
+                for phrase in (*self.POLICY, self.BROADEN, *self.RISKS, self.NEVER_DEFERRED,
+                               self.OWN_CRITERIA):
+                    self.assertIn(phrase, bullet)
+                # "No cap" and "project rules prevail" stay only in the staged-verification bullet.
+                self.assertNotIn(self.PREVAIL, bullet)
+                self.assertNotIn("caps how often", bullet)
+                text = normalized(path)
+                self.assertEqual(text.count(self.PREVAIL), 1)
+                self.assertEqual(text.count(self.NO_CAP), 1)
+                staged = [item for item in bullets if item.startswith("verify in stages")]
+                self.assertEqual(len(staged), 1)
+                self.assertIn(self.PREVAIL, staged[0])
+                self.assertIn(self.NO_CAP, staged[0])
+
+    def test_levels_are_defined_once_and_role_files_only_refer_to_them(self):
+        for group in ("engineer", "lead", "qa", "reviewer", "handoff"):
+            for path in group_copies(group):
+                with self.subTest(path=str(path)):
+                    text = normalized(path)
+                    self.assertNotIn(self.LEVELS, text)
+                    self.assertNotIn("is the default during a story", text)
+                    self.assertNotIn("caps how often", text)
+                    if group != "engineer":  # Engineer keeps its Feature 026 sentence unchanged.
+                        self.assertNotIn(self.PREVAIL, text)
+
+    def test_engineer_copies_follow_the_assigned_level_and_report_it(self):
+        for path in copies("engineer"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "run story verification once when the coherent story is complete, against the "
+                    "delivered tree",
+                    "follow the verification level and scope stated in the assignment; an "
+                    "intermediate part of a story is not story completion, so run focused checks "
+                    "for it",
+                    "when the assignment names feature-completion verification (the final story of "
+                    "a feature), run it on the delivered tree and report the commands and outcomes",
+                    "prefer the application's existing targeted commands and the test runner's "
+                    "filters, report the commands you used, and report an overly broad default "
+                    "test command to factory lead as a finding",
+                    "state which checks ran, at which verification level, on what code state "
+                    "(commit plus uncommitted changes), and why an expensive broad run was or was "
+                    "not made",
+                    # Feature 026 sentences that this story must leave untouched.
+                    "investigate or narrow a failing check before rerunning it unchanged; one "
+                    "deliberate rerun to test for flakiness is acceptable",
+                    "run expensive suites one at a time unless the project states parallel runs "
+                    "are safe",
+                ))
+
+    def test_lead_copies_choose_state_and_record_the_level(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "choose the verification level for each story, story verification by default, "
+                    "and state it and the expected scope in each engineer and qa assignment",
+                    "treat intermediate engineer parts of one story as intermediate and ask for "
+                    "focused checks",
+                    "name feature-completion verification in the assignment for the final story of "
+                    "a feature, whichever story is last delivered",
+                    "preserve valid existing evidence, and do not order a duplicate broad run, or "
+                    "an expensive whole-application suite at story level, without a stated reason",
+                    "when one of the shared policy's risks applies, broaden verification for that "
+                    "story and name the risk in the assignment",
+                    "do not ask the owner about routine test selection",
+                    "before a consequential release, follow the application's release policy and "
+                    "risk; where the application states no release policy, say so, propose the "
+                    "checks, and report what ran; never reduce a mandatory release check, and do "
+                    "not deploy or publish without owner authorization",
+                    "in the final story's `summary.md`, state either " + self.RAN + ", or "
+                    + self.NOT_RUN + "; never report a feature complete without the first",
+                ))
+
+    def test_root_copilot_lead_still_differs_from_the_packaged_copy(self):
+        root = (ROOT / LEAD_PROFILE).read_text(encoding="utf-8")
+        packaged = (ROOT / PACKAGED_ASSETS / LEAD_PROFILE).read_text(encoding="utf-8")
+        self.assertNotEqual(root, packaged)
+        self.assertIn("Bound the Engineer assignment to the current story's identifier", root)
+        self.assertNotIn("Bound the Engineer assignment to the current story's identifier", packaged)
+
+    def test_qa_copies_keep_and_extend_the_broad_suite_sentence(self):
+        for path in copies("qa"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "for broad suites, you may rely on current engineer evidence for the same tree "
+                    "and rerun them only when you doubt that evidence, the tree has changed, or the "
+                    "project requires it; always independently verify the acceptance scenarios and "
+                    "anything you doubt. add focused checks where coverage is missing, and expand "
+                    "testing when the risk or a suspicious result justifies it. a re-check after "
+                    "remediation covers the corrected defect, the affected regression paths, and "
+                    "the actual change, not the whole pass.",
+                ))
+
+    def test_reviewer_copies_assess_evidence_without_gaining_tools(self):
+        tools = {
+            Path(".claude/agents/code-reviewer.md"): "tools: Read, Grep, Glob",
+            REVIEWER_PROFILE: 'tools: ["read", "grep", "glob"]',
+        }
+        for relative, line in tools.items():
+            for root in (ROOT, ROOT / PACKAGED_ASSETS):
+                path = root / relative
+                with self.subTest(path=str(path)):
+                    self.assert_phrases(path, (
+                        "assess the verification evidence, untested behavior, and material risk, "
+                        "and name any additional check that would add meaningful confidence; a "
+                        "review is never by itself a reason to run a suite. after remediation, "
+                        "review the focused diff and what it affects.",
+                    ))
+                    raw = path.read_text(encoding="utf-8")
+                    self.assertIn(line, raw.splitlines())
+                    self.assertRegex(" ".join(raw.split()),
+                                     r"[Dd]o not edit files, run commands, or delegate")
+
+    def test_handoff_copies_state_the_level_in_assignments_and_results(self):
+        for path in handoff_copies():
+            with self.subTest(path=str(path)):
+                paragraphs = [
+                    " ".join(paragraph.lower().split())
+                    for paragraph in re.split(r"\n[ \t]*\n", path.read_text(encoding="utf-8"))
+                ]
+                assignment = [item for item in paragraphs if item.startswith("select specialists")]
+                result = [item for item in paragraphs if item.startswith("return the outcome")]
+                self.assertEqual((len(assignment), len(result)), (1, 1))
+                self.assertIn(
+                    "state the verification level (story, feature-completion, or release) and the "
+                    "expected scope in each engineer and qa assignment.", assignment[0])
+                self.assertIn(
+                    "state the verification level, the code state the checks ran on, and the "
+                    "reason for any expensive broad run.", result[0])
+
+    def test_no_asset_sets_a_numeric_threshold_for_expensive(self):
+        threshold = re.compile(r"expensive[^.;]*\b\d+(?:\.\d+)? ?(?:s|sec|seconds?|min|minutes?)\b")
+        for path in level_assets():
+            with self.subTest(path=str(path)):
+                self.assertIsNone(threshold.search(normalized(path)))
+
+    def test_representative_assignments_map_to_existing_rule_wording(self):
+        self.assertEqual(list(REPRESENTATIVE_ASSIGNMENTS), [
+            "ordinary story", "risky story", "final story", "small remediation",
+            "release preparation", "project full-suite rule",
+        ])
+        for assignment, rules in REPRESENTATIVE_ASSIGNMENTS.items():
+            self.assertIn("policy", rules)
+            for group, phrases in rules.items():
+                for path in group_copies(group):
+                    with self.subTest(assignment=assignment, path=str(path)):
+                        self.assert_phrases(path, phrases)
+
+    # High-tier failure cases (plan, US-001).
+
+    def test_failure_case_1_a_project_rule_requiring_a_full_suite_prevails(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    self.PREVAIL, self.NO_CAP,
+                    "they are defaults that risk, project rules, and security obligations override",
+                ))
+        for path in copies("engineer"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    self.PREVAIL + ", and nothing here caps full-suite runs or removes a required "
+                    "check",
+                ))
+        for path in copies("qa"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, ("or the project requires it",))
+
+    def test_failure_case_2_a_risky_story_broadens_with_the_risk_named(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                start = text.index(self.BROADEN)
+                sentence = text[start:text.index(". ", start)]
+                self.assertEqual([risk for risk in self.RISKS if risk not in sentence], [])
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (
+                    "broaden verification for that story and name the risk in the assignment",
+                ))
+
+    def test_failure_case_3_a_failing_required_check_is_never_deferred(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (self.NEVER_DEFERRED,))
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, ("a failing required check", "is never a limitation"))
+        for path in level_assets():
+            with self.subTest(path=str(path)):
+                self.assertIsNone(self.END_OF_FEATURE.search(normalized(path)))
+
+    def test_failure_case_4_feature_completion_verification_cannot_be_silently_omitted(self):
+        for path in copies("lead"):
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assert_phrases(path, (
+                    self.RAN, self.NOT_RUN,
+                    "never report a feature complete without the first",
+                ))
+                self.assertRegex(
+                    text,
+                    r"on the final story of a feature, a failed or missing feature-completion "
+                    r"verification is a failing or missing required check: the story is `?not "
+                    r"ready`? and the feature is not complete",
+                )
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, ("as part of that story's readiness",))
+
+    def test_failure_case_5_no_level_caps_how_often_a_suite_runs(self):
+        cap = re.compile(
+            r"\b(?:at most|no more than|only once|once per (?:story|part|cycle|feature)|twice|"
+            r"maximum|limited to|limit of)\b"
+        )
+        for path in level_assets():
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                for sentence in re.split(r"(?<=[.;])\s", text):
+                    if re.search(r"full[- ]suite|e2e suite|regression suites|whole-application", sentence):
+                        self.assertIsNone(cap.search(sentence), sentence)
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (self.NO_CAP,))
+
+    def test_failure_case_6_every_story_meets_its_own_criteria(self):
+        for path in policy_copies():
+            with self.subTest(path=str(path)):
+                self.assert_phrases(path, (self.OWN_CRITERIA,))
+        for path in level_assets():
+            with self.subTest(path=str(path)):
+                text = normalized(path)
+                self.assertIsNone(self.END_OF_FEATURE.search(text))
+                self.assertNotIn("end of the feature", text)
+                self.assertNotIn("end of a feature", text)
+
+    def test_end_of_feature_pattern_detects_deferred_testing(self):
+        for sample in (
+            "leave the broader verification to the final story",
+            "defer e2e tests until the end of the feature",
+            "postpone the failing check to feature completion",
+            "move the remaining checks to release",
+        ):
+            with self.subTest(sample=sample):
+                self.assertIsNotNone(self.END_OF_FEATURE.search(sample))
