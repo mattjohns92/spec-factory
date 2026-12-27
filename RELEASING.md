@@ -45,6 +45,21 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - The packaged Copilot Factory Lead profile is 36,826 characters, slightly shorter than in v0.8.0 but above GitHub's documented 30,000-character maximum. Its effect is unknown, and reducing it is separate work.
 - Whether specialists reduce rework is still to be measured on the next three to five application stories.
 
+### Candidate Verification
+
+- The candidate was built and tested from commit `e7edc3c`. The release commit differs from it only in this file, which is not packaged.
+- The full suite as discovered by `python -B -m unittest discover -s tests -t .` — **PASS**, 1075 tests, 7 skipped, exit 0. Every discovered test ran once on a clean LF checkout at a path without spaces, split across parallel processes by a local runner, so the distribution tests ran. Individual skip reasons were not printed.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check 64d2c3c HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- The candidate wheel and sdist have 74 and 75 files, matching the tests' allowlists. They contain no tests, specs, release notes or local paths. All 64 bundled assets are byte-identical to their source files, and the bundle marker is `specfactory-0.9.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Installed the published v0.8.0 wheel, downloaded from its GitHub release, in disposable Spec Kit projects for Copilot, Claude and both, then ran one confirmed v0.9.0 `refresh`. The confirmation was supplied through the CLI's input function, not typed at a terminal. In each case the 29, 28 and 57 managed files matched a fresh v0.9.0 install, the constitution, `.claude/settings.json` and `.claude/settings.local.json` were unchanged, and readiness exited 0. Customized profiles, declined refreshes and user files at new paths were checked during Feature 028 QA, not repeated for this candidate.
+- SHA-256 wheel: `02c981ebd65cbe62f6c2d6b4e5682cb148731d8983ea4fb8c2b5c723b895e8a6`.
+- SHA-256 sdist: `fedf143f0acb8a145d888db0a15af780db2230a37611a58ddeb9407b1134018c`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 028 QA and Code Review — **PASS** for all three stories after blocking findings were corrected and re-checked. Three short Prisma 8 wording changes made after the last re-review were not reviewed again. The owner accepted all three stories, with the unverified live behaviour disclosed.
+
 ## v0.8.0 Release Notes
 
 - Adds three verification levels (Feature 027) for Copilot and Claude Code: story, feature-completion and release. Story verification is the default during a story: focused checks of the story and what it could plausibly affect, with evidence for every approved acceptance criterion. The full application E2E suite and other expensive whole-application suites are not a story default. Inexpensive whole-project checks such as typecheck, lint or a fast unit suite are still fine at story level.
