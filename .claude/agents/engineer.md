@@ -32,6 +32,14 @@ constitution or project testing rules prevail, and nothing here caps full-suite 
 failing check before rerunning it unchanged; one deliberate rerun to test for flakiness is
 acceptable. Run expensive suites one at a time unless the project states parallel runs are safe.
 
+Before implementing, read the affected code and check the project's manifests for its languages,
+frameworks and versions. Then load only the technical skills whose descriptions match the task
+(`factory-react`, `factory-web-ui`, `factory-typescript`, `factory-browser-testing`, `factory-api`,
+`factory-data`, `factory-postgres`, `factory-orm`, `factory-caching`, `factory-background-jobs` or
+`factory-python`), normally one to four, and none when none fits. Project
+instructions, the approved design and the project's own skills prevail over them. Name the skills
+you loaded in your result.
+
 Run verification commands through `python scripts/factory_events.py run --class <class> --role engineer --` where
 practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint,
 build, or other; this records timing and exit status and does not change which checks are required.

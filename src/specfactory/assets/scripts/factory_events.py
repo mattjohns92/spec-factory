@@ -34,7 +34,7 @@ RECORD_TYPES = (
     "story-start", "dispatch", "return", "cycle", "checkpoint", "owner-resume", "session-resume",
     "story-end",
 )
-PURPOSES = ("initial", "verification", "remediation")
+PURPOSES = ("initial", "integration", "verification", "remediation")
 CLASSES = (
     "focused-unit", "component", "integration", "e2e", "full-suite", "typecheck", "lint", "build",
     "other", "unknown",
@@ -48,6 +48,7 @@ REASONS = (
     "unknown",
 )
 BASES = ("observed", "suspected")
+NO_FINDER = "not recorded"
 INTERRUPTIONS = ("usage-limit", "session-end", "unknown")  # why a dispatch-to-return interval was interrupted
 LONG_INTERVAL_SECONDS = 4 * 3600  # an unmarked interval longer than this may include waiting; flagged, not altered
 TEST_CLASSES = ("focused-unit", "component", "integration", "e2e", "full-suite")
@@ -56,12 +57,15 @@ ROLE_ALIASES = {
     "factorylead": "factory-lead", "lead": "factory-lead",
     "architect": "architect", "factoryarchitect": "architect",
     "engineer": "engineer", "factoryengineer": "engineer", "dev": "engineer", "developer": "engineer",
+    "frontendengineer": "frontend-engineer", "frontend": "frontend-engineer",
+    "backendengineer": "backend-engineer", "backend": "backend-engineer",
     "qaengineer": "qa-engineer", "qa": "qa-engineer", "factoryqa": "qa-engineer",
     "qualityassurance": "qa-engineer",
     "codereviewer": "code-reviewer", "codereview": "code-reviewer", "reviewer": "code-reviewer",
     "review": "code-reviewer", "cr": "code-reviewer",
     "uxdesigner": "ux-designer", "ux": "ux-designer", "uxdesign": "ux-designer", "designer": "ux-designer",
 }
+ENGINEERING_ROLES = ("engineer", "frontend-engineer", "backend-engineer")
 DOC_SUFFIXES = (".md", ".markdown", ".rst", ".adoc")
 ANALYTICS_EXCLUDES = (EVENTS_NAME, REPORT_NAME)
 COMMAND_LIMIT = 200
@@ -379,6 +383,11 @@ def record(root, args):
             warn(f"unknown basis {basis!r}; recorded as unknown")
             basis = "unknown"
         event["basis"] = basis
+    if args.found_by is not None:
+        if args.type != "cycle":
+            warn("--found-by applies only to a cycle; ignored")
+        elif normalize_role(args.found_by):
+            event["found_by"] = normalize_role(args.found_by)
     if args.interrupted is not None:
         if args.type != "return":
             warn("--interrupted applies only to a return; ignored")
@@ -1249,6 +1258,8 @@ def load_events(path):
                 continue
             seen.add(event["id"])
             event["role"] = normalize_role(event.get("role"))
+            if not isinstance(event.get("purpose"), str):
+                event.pop("purpose", None)
             event["_at"] = moment
             event["_order"] = len(events)
             events.append(event)
@@ -1658,7 +1669,7 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
     check_time = sum(end - start for start, end in check_spans)
     # Engineer or QA returns with no recorded check runs: check telemetry is missing, not zero.
     checker_returns = [event for event in ordered if event.get("type") == "return"
-                       and event.get("role") in ("engineer", "qa-engineer")]
+                       and event.get("role") in (*ENGINEERING_ROLES, "qa-engineer")]
     telemetry_missing = bool(checker_returns) and not checks
     if telemetry_missing:
         reporting = sum(1 for event in checker_returns if TEST_RESULTS.search(str(event.get("outcome") or "")))
@@ -1818,11 +1829,54 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
 
     out("## C. Engineering and verification cycles")
     out("")
-    passes = {name: roles.get(name, {}).get("dispatches", 0) for name in ("engineer", "qa-engineer", "code-reviewer")}
+    passes = {name: roles.get(name, {}).get("dispatches", 0) for name in ("qa-engineer", "code-reviewer")}
+    passes["engineer"] = sum(roles.get(name, {}).get("dispatches", 0) for name in ENGINEERING_ROLES)
     remediation = sum(1 for event in ordered if event.get("type") == "dispatch" and event.get("purpose") == "remediation")
     out(f"Engineering passes: {passes['engineer']}; QA passes: {passes['qa-engineer']}; Code Review passes: "
         f"{passes['code-reviewer']}; remediation dispatches: {remediation}; remediation cycles: {len(cycles)} (source: recorder).")
     out("")
+    engineering = [item for item in active_items if item[2] in ENGINEERING_ROLES]
+    engineering_seconds = sum(end - start for start, end, *_ in engineering)
+
+    def engineering_time(role=None, purpose=None):
+        mine = [item for item in engineering if role in (None, item[2])
+                and purpose in (None, _engineering_purpose(item[4]))]
+        return duration(sum(end - start for start, end, *_ in mine)) if mine else None
+
+    present_engineers = [role for role in ENGINEERING_ROLES if role in roles
+                         or any(event.get("role") == role for event in checks)]
+    known_checks = {role: [run_seconds(event) for event in checks
+                           if event.get("role") == role and run_seconds(event) is not None]
+                    for role in ENGINEERING_ROLES}
+    engineering_check_time = sum(sum(known) for known in known_checks.values()) if any(known_checks.values()) else None
+    engineering_counts = {name: 0 for name in ENGINEERING_PURPOSES}
+    if present_engineers:
+        out("| Engineering role | Dispatches | Implementation | Integration | Remediation | Other | Time | Check time |")
+        out("| --- | --- | --- | --- | --- | --- | --- | --- |")
+        for role in present_engineers:
+            counts = {name: 0 for name in ENGINEERING_PURPOSES}
+            for event in ordered:
+                if event.get("type") == "dispatch" and event.get("role") == role:
+                    counts[_engineering_purpose(event)] += 1
+                    engineering_counts[_engineering_purpose(event)] += 1
+            known = known_checks[role]
+            out(f"| {role} | {sum(counts.values())} | " + " | ".join(str(count) for count in counts.values())
+                + f" | {engineering_time(role) or 'unknown'} | {duration(sum(known)) if known else 'unknown'} |")
+        out(f"| All Engineering | {sum(engineering_counts.values())} | "
+            + " | ".join(str(count) for count in engineering_counts.values())
+            + f" | {engineering_time() or 'unknown'} | {duration(engineering_check_time)}"
+            + (" (recorded runs only)" if engineering_check_time is not None
+               and not all(known_checks[role] for role in present_engineers) else "") + " |")
+        out("")
+    if engineering:
+        spans_by_engineer = [(start, end) for start, end, *_ in engineering]
+        out(f"Engineering time: cumulative {duration(engineering_seconds)}; with any Engineer active "
+            f"{duration(_union(spans_by_engineer))}; with two or more Engineers active "
+            f"{duration(_overlap_at_least_two(spans_by_engineer))}. By purpose: " + "; ".join(
+                f"{name} {engineering_time(purpose=name) or ('unknown' if engineering_counts[name] else 'none recorded')}"
+                for name in ENGINEERING_PURPOSES)
+            + f". Same intervals and sources as B{excludes}.")
+        out("")
     if relation_notes:
         out(f"Cycles versus remediation dispatches ({len(cycles)} cycle(s), {remediation} remediation dispatch(es)); "
             "where they do not correspond one to one:")
@@ -1848,6 +1902,9 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
         out("| --- | --- |")
         for reason, count in sorted(reasons.items(), key=lambda item: (-item[1], item[0])):
             out(f"| {reason} | {count} |")
+        out("")
+        out("Cycles by the role that found the problem: " + "; ".join(
+            f"{_cell(role)} {count}" for role, count in _cycle_finders(cycles)) + ".")
         out("")
         for label, basis in (("Confirmed observations", "observed"), ("Basis not recorded or unknown", None)):
             chosen = [event for event in cycles if event.get("basis") == basis
@@ -2151,6 +2208,18 @@ def build_report(events, duplicates, invalid, story_label, generated, project=No
             "review": passes["code-reviewer"] if lead else None,
             "cycles": len(cycles) if lead or cycles else None,
             "reasons": reasons,
+            "finders": dict(_cycle_finders(cycles)),
+            "specialist_engineer": (sum(roles.get(name, {}).get("dispatches", 0) for name in ENGINEERING_ROLES[1:])
+                                    if lead else None),
+            "engineering_time": engineering_seconds if engineering else None,
+            "engineering_active": _union([item[:2] for item in engineering]) if engineering else None,
+            "engineering_overlap": _overlap_at_least_two([item[:2] for item in engineering]) if engineering else None,
+            "engineering_check_time": engineering_check_time,
+            "engineering_remediation": engineering_counts["remediation"] if lead else None,
+            "integration": engineering_counts["integration"] if lead else None,
+            "integration_time": (sum(item[1] - item[0] for item in engineering
+                                     if _engineering_purpose(item[4]) == "integration")
+                                 if engineering_time(purpose="integration") else None),
             "check_time": check_time if check_spans else None,
             "full_suites": sum(1 for event in checks if event.get("class") == "full-suite") if checks else None,
             # unknown, not zero, when no check run has a known derived scope
@@ -2241,6 +2310,25 @@ def _cycles_and_dispatches(ordered):
     return notes, conflicts
 
 
+ENGINEERING_PURPOSES = ("implementation", "integration", "remediation", "other")
+
+
+def _engineering_purpose(dispatch):
+    """The Engineering purpose of a dispatch; a hook-measured run without a Lead dispatch is `other`."""
+    purpose = (dispatch or {}).get("purpose")
+    return {"initial": "implementation"}.get(purpose, purpose if purpose in ENGINEERING_PURPOSES else "other")
+
+
+def _cycle_finders(cycles):
+    """Return (role, count) pairs, most frequent first, with cycles that name no finder last."""
+    counts = {}
+    for event in cycles:
+        finder = event.get("found_by")
+        finder = finder if isinstance(finder, str) and finder.strip() else NO_FINDER
+        counts[finder] = counts.get(finder, 0) + 1
+    return sorted(counts.items(), key=lambda item: (item[0] == NO_FINDER, -item[1], item[0]))
+
+
 def _cycle_line(event):
     return (f"{event['ts']} {event.get('reason') or 'unknown'}"
             f"{' (' + event['role'] + ')' if event.get('role') else ''}: "
@@ -2284,6 +2372,16 @@ SUMMARY_MEASURES = (  # key, label, kind
     ("full_e2e", "Full-application E2E runs (derived whole-suite)", "count"),
     ("owner", "Recorded owner interventions (checkpoints and resumes)", "count"),
     ("owner_wait", "Recorded owner waiting", "time"),
+    ("specialist_engineer", "Specialist Engineering passes (frontend and backend, included above)", "count"),
+    ("engineering_time", "Engineering time (cumulative, all Engineering roles)", "time"),
+)
+ENGINEERING_MEASURES = (  # totals only: the per-story values are in each story's report
+    ("engineering_active", "Engineering time with any Engineer active", "time"),
+    ("engineering_overlap", "Engineering time with two or more Engineers active", "time"),
+    ("engineering_check_time", "Automated check time run by Engineering", "time"),
+    ("engineering_remediation", "Engineering remediation dispatches", "count"),
+    ("integration", "Integration dispatches", "count"),
+    ("integration_time", "Integration time", "time"),
 )
 
 
@@ -2363,7 +2461,7 @@ def build_summary(root, files, problems, generated):
     out("")
     out("| Measure | Stories with data | Unknown | Average | Median | Total |")
     out("| --- | --- | --- | --- | --- | --- |")
-    for key, label, kind in SUMMARY_MEASURES:
+    for key, label, kind in SUMMARY_MEASURES + ENGINEERING_MEASURES:
         known = [measures[key] for _, measures in stories if measures[key] is not None]
         unknown = len(stories) - len(known)
         if known:
@@ -2395,6 +2493,14 @@ def build_summary(root, files, problems, generated):
         out("| --- | --- | --- |")
         for reason, count in sorted(reasons.items(), key=lambda item: (-item[1], item[0])):
             out(f"| {_cell(reason)} | {count} | {reason_stories[reason]} |")
+        finders = {}
+        for _, measures in stories:
+            for role, count in measures["finders"].items():
+                finders[role] = finders.get(role, 0) + count
+        out("")
+        out("Cycles by the role that found the problem: " + "; ".join(
+            f"{_cell(role)} {count}" for role, count in
+            sorted(finders.items(), key=lambda item: (item[0] == NO_FINDER, -item[1], item[0]))) + ".")
     else:
         out("No remediation cycles were recorded.")
     out("")
@@ -2435,6 +2541,8 @@ def build_summary(root, files, problems, generated):
                  "run declared full-suite counts as broad); full-application E2E runs are E2E runs with the derived "
                  "scope whole-suite. All three are unknown, not zero, for a story with no check run of known scope, "
                  "and check runs made outside `factory_events.py run` are not visible.")
+    notes.append("Engineering time runs from each dispatch to its return unless a hook measured it, so an unmarked "
+                 "long interval may include waiting; the story reports flag these.")
     notes.append("Stories still in progress are included, so their partial durations and counts (including zero "
                  "passes for roles not yet reached) affect the averages.")
     notes.append("Only recorded events are counted; see each story's execution report for its own limitations. "
@@ -2484,11 +2592,12 @@ def _parser():
     record_parser = commands.add_parser("record", help="record a Lead lifecycle event (always exits 0)")
     record_parser.add_argument("type", choices=RECORD_TYPES)
     record_parser.add_argument("--role")
-    record_parser.add_argument("--purpose", help="initial, verification, or remediation")
+    record_parser.add_argument("--purpose", help="initial, integration, verification, or remediation")
     record_parser.add_argument("--summary")
     record_parser.add_argument("--outcome")
     record_parser.add_argument("--reason")
     record_parser.add_argument("--basis", help="for a cycle: observed (confirmed) or suspected cause")
+    record_parser.add_argument("--found-by", help="for a cycle: the role that found the problem")
     record_parser.add_argument("--interrupted", nargs="?", const="unknown",
                                help="for a return: usage-limit, session-end or unknown, when the interval was "
                                     "interrupted")

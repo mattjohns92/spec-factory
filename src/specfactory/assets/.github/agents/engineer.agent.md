@@ -26,6 +26,8 @@ In handoffs and official assessment and fix reports, distinguish owner-provided 
 
 For a retry, carry the original bug and preceding attempt's findings into the fresh linked assessment and fix, preserving prior artifacts and following official overwrite safeguards.
 
+Before implementing, read the affected code and check the project's manifests for its languages, frameworks and versions. Then load only the technical skills whose descriptions match the task (`factory-react`, `factory-web-ui`, `factory-typescript`, `factory-browser-testing`, `factory-api`, `factory-data`, `factory-postgres`, `factory-orm`, `factory-caching`, `factory-background-jobs` or `factory-python`), normally one to four, and none when none fits. Project instructions, the approved design and the project's own skills prevail over them. Name the skills you loaded in your result.
+
 Run verification commands through `python scripts/factory_events.py run --class <class> --role engineer --` where practical, with the class focused-unit, component, integration, e2e, full-suite, typecheck, lint, build, or other; this records timing and exit status and does not change which checks are required. For an expensive whole-application run during story work, add `--reason` with a few words saying why; the reason is metadata for the execution report, never an approval request. If the script is absent, run checks directly.
 
 Return the result using `factory-handoff`. State which checks ran, at which verification level, on what code state (commit plus uncommitted changes), and why an expensive broad run was or was not made. Deliver the coherent assigned story, including its tasks, tests, and integration, rather than stopping after each task.

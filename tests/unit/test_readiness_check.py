@@ -1196,7 +1196,7 @@ class InstalledModeTests(unittest.TestCase):
     # installed-mode pointer handling
     def test_manifest_path_constant(self):
         self.assertEqual(readiness.MANIFEST_PATH, ".github/software-factory/install-manifest.json")
-        self.assertEqual(len(readiness.MANAGED_FILES), 35)
+        self.assertEqual(len(readiness.MANAGED_FILES), 61)
 
     def older_files(self, providers, absent):
         """Manifest records of an older release, which did not ship the paths matching `absent`."""
@@ -1214,10 +1214,16 @@ class InstalledModeTests(unittest.TestCase):
             files[relative] = readiness.fingerprint(path.read_bytes())
         return files
 
+    ENGINEERING = (
+        "frontend-engineer", "backend-engineer", "factory-api", "factory-background-jobs",
+        "factory-browser-testing", "factory-caching", "factory-data", "factory-orm", "factory-postgres",
+        "factory-python", "factory-react", "factory-typescript", "factory-web-ui",
+    )
     OLDER_RELEASES = {
-        "v0.5.0": ("factory_events", "factory-analytics"),
-        "v0.4.0": ("ux-", "factory_events", "factory-analytics"),
-        "v0.3.0": ("ux-", "factory-session-handoff", "factory_events", "factory-analytics"),
+        "v0.8.0": ENGINEERING,
+        "v0.5.0": ("factory_events", "factory-analytics", *ENGINEERING),
+        "v0.4.0": ("ux-", "factory_events", "factory-analytics", *ENGINEERING),
+        "v0.3.0": ("ux-", "factory-session-handoff", "factory_events", "factory-analytics", *ENGINEERING),
     }
 
     def test_older_manifests_are_complete_for_every_provider_selection(self):

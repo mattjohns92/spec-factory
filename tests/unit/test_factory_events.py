@@ -1093,9 +1093,11 @@ class SummaryTests(Project):
         self.assertEqual(self.row(text, "inadequate-tests"), "| inadequate-tests | 1 | 1 |")
         self.assertLess(text.index("| regression |"), text.index("| inadequate-tests |"))
         self.assertEqual(self.row(text, "002-other/us-001"),
-                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 11) + " | 1 | unknown |")
+                         "| 002-other/us-001 | 10m 00s | " + " | ".join(["unknown"] * 11)
+                         + " | 1 | unknown | unknown | unknown |")
         self.assertEqual(self.row(text, "001-demo/us-001"),
-                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 2 | 15m 00s |")
+                         "| 001-demo/us-001 | 1h 00m | 2 | 1 | 0 | 1 | 2m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 2 | 15m 00s | "
+                         "0 | 28m 00s |")
 
     def test_a_recorded_cycle_without_dispatches_is_counted_consistently_with_its_reason(self):
         self.write_story(Path("specs/001-demo/stories/us-001"), [
@@ -1724,7 +1726,7 @@ class AnalyticsFixtureTests(Project):
         self.assertIn("their check time and counts are unknown, not zero: `005-sample-feature/us-005`.", text)
         self.assertEqual(row(text, "005-sample-feature/us-005"),
                          "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | "
-                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s |")
+                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s | 0 | 19h 36m |")
         # Feature 027: the new measures over the same three stories; the story without telemetry is unknown
         self.assertEqual(row(text, "Focused runs (derived scope targeted)"),
                          "| Focused runs (derived scope targeted) | 2 | 1 | 16.0 | 16 | 32 |")
@@ -1735,7 +1737,7 @@ class AnalyticsFixtureTests(Project):
         self.assertIn("| Story | Story wall clock | Engineering passes | QA passes | Code Review passes | "
                       "Remediation cycles | Automated check time | Full-suite runs | Whole-suite test runs | E2E runs | "
                       "Focused runs | Broad runs | Full-application E2E runs | Recorded owner interventions | "
-                      "Recorded owner waiting |", text)
+                      "Recorded owner waiting | Specialist Engineering passes | Engineering time |", text)
         self.assertIn("All three are unknown, not zero, for a story with no check run of known scope", text)
 
 
@@ -1884,7 +1886,8 @@ class FocusedAndBroadTests(Project):
         self.assertIn("Failed checks and what followed: no failed check runs were recorded.", checks)
         result = self.tool("summary")
         self.assertEqual(SummaryTests.row(result.stdout, "001-demo/us-001"),
-                         "| 001-demo/us-001 | 40m 00s | 1 | 0 | 0 | 0 | 19m 25s | 1 | 5 | 3 | 1 | 2 | 1 | 0 | unknown |")
+                         "| 001-demo/us-001 | 40m 00s | 1 | 0 | 0 | 0 | 19m 25s | 1 | 5 | 3 | 1 | 2 | 1 | 0 | unknown | "
+                         "0 | 40m 00s |")
 
     def test_reasons_are_shown_as_recorded_and_never_invented(self):
         long_reason = "why " * 80
@@ -1993,15 +1996,17 @@ class FocusedAndBroadTests(Project):
         self.assertEqual(row(text, "Full-application E2E runs (derived whole-suite)"),
                          "| Full-application E2E runs (derived whole-suite) | 2 | 2 | 1.0 | 1 | 2 |")
         self.assertEqual(row(text, self.STORY),
-                         f"| {self.STORY} | 1h 00m | 1 | 1 | 0 | 0 | 21m 22s | 0 | 4 | 5 | 4 | 3 | 2 | 1 | unknown |")
+                         f"| {self.STORY} | 1h 00m | 1 | 1 | 0 | 0 | 21m 22s | 0 | 4 | 5 | 4 | 3 | 2 | 1 | unknown | "
+                         "0 | 44m 50s |")
         self.assertEqual(row(text, "001-sample/us-001"),
-                         "| 001-sample/us-001 | 1h 05m | 2 | 0 | 0 | 1 | 1m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 1 | unknown |")
+                         "| 001-sample/us-001 | 1h 05m | 2 | 0 | 0 | 1 | 1m 00s | 1 | 1 | 0 | 0 | 1 | 0 | 1 | unknown | "
+                         "0 | 53m 00s |")
         self.assertEqual(row(text, "003-sample/us-001"),
                          "| 003-sample/us-001 | unknown | unknown | unknown | unknown | unknown | 2m 00s | 0 | unknown | "
-                         "1 | unknown | unknown | unknown | unknown | unknown |")
+                         "1 | unknown | unknown | unknown | unknown | unknown | unknown | unknown |")
         self.assertEqual(row(text, "005-sample-feature/us-005"),
                          "| 005-sample-feature/us-005 | 22h 14m | 11 | 3 | 8 | 6 | "
-                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s |")
+                         + " | ".join(["unknown"] * 7) + " | 2 | 44m 56s | 0 | 19h 36m |")
 
 
 class CheckScopeTests(unittest.TestCase):
@@ -2398,7 +2403,8 @@ class ProfileTests(unittest.TestCase):
                     "report execution analytics as unavailable and recommend `specfactory refresh`",
                     "Never reconstruct or estimate timings",
                     "record story-end` when the owner accepts the story or it is abandoned",
-                    "using the role names factory-lead, architect, engineer, qa-engineer, code-reviewer, or ux-designer",
+                    "using the role names factory-lead, architect, engineer, frontend-engineer, backend-engineer, "
+                    "qa-engineer, code-reviewer, or ux-designer",
                     "Use `initial` for a role's first assignment of a piece of work (including a new part or a first "
                     "review), `verification` for a re-check or re-review after changes, and `remediation` for "
                     "corrections.",
