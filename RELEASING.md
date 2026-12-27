@@ -59,6 +59,8 @@ The public `v0.1.0` tag, release assets, and download URLs are immutable. Never 
 - SHA-256 sdist: `fedf143f0acb8a145d888db0a15af780db2230a37611a58ddeb9407b1134018c`.
 - Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
 - Feature 028 QA and Code Review — **PASS** for all three stories after blocking findings were corrected and re-checked. Three short Prisma 8 wording changes made after the last re-review were not reviewed again. The owner accepted all three stories, with the unverified live behaviour disclosed.
+- Published 2026-12-27 UTC as [Spec Factory v0.9.0](https://github.com/mattjohns92/spec-factory/releases/tag/v0.9.0); tag points to commit `cd399b77845130c281423dd43ed459999f39cf6c`.
+- Downloaded both release assets after publication and confirmed they are byte-identical to the verified candidate artifacts above.
 
 ## v0.8.0 Release Notes
 
