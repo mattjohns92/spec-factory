@@ -21,10 +21,13 @@ PROFILE_PATHS = (
     "qa-engineer.agent.md",
     "code-reviewer.agent.md",
     "ux-designer.agent.md",
+    "frontend-engineer.agent.md",
+    "backend-engineer.agent.md",
 )
 SKILL_NAMES = (
     "factory-handoff", "factory-retro", "factory-session-handoff", "factory-ux-audit",
     "factory-ux-design", "factory-ux-guidelines", "factory-ux-review", "requirements-discovery",
+    *validator_module.TECHNICAL_SKILLS,
 )
 UX_FRONTMATTER = (
     "name: UX Designer\n"

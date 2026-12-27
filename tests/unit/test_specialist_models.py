@@ -100,12 +100,25 @@ class SpecialistModelsTests(unittest.TestCase):
         self.assertIn("ux-designer: model-balanced", self.run_status().stdout)
         self.assertEqual(self.config_path.read_text(encoding="utf-8"), older)
 
+    def test_specialist_engineers_use_the_engineer_override_until_they_have_their_own(self):
+        self.set_tier("balanced", "model-balanced")
+        self.set_preset("balanced")
+        config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        config["overrides"] = {"engineer": "model-engineer", "backend-engineer": "model-backend"}
+        self.config_path.write_text(json.dumps(config), encoding="utf-8")
+
+        self.assertEqual(self.run_resolve("frontend-engineer").stdout.strip(), "model-engineer")
+        self.assertEqual(self.run_resolve("backend-engineer").stdout.strip(), "model-backend")
+        self.assertEqual(self.run_resolve("qa-engineer").stdout.strip(), "model-balanced")
+        self.assertIn("frontend-engineer: model-engineer (override:engineer)", self.run_status().stdout)
+
     def test_balanced_preset_map(self):
         self.set_tier("balanced", "model-balanced-tier")
         self.set_preset("balanced")
 
         # all roles -> balanced
-        for role in ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer"):
+        for role in ("architect", "engineer", "frontend-engineer", "backend-engineer", "qa-engineer",
+                     "code-reviewer", "ux-designer"):
             self.assertEqual(self.run_resolve(role).stdout.strip(), "model-balanced-tier")
 
     def test_quality_first_preset_map(self):
@@ -113,7 +126,8 @@ class SpecialistModelsTests(unittest.TestCase):
         self.set_preset("quality-first")
 
         # all roles -> quality
-        for role in ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer"):
+        for role in ("architect", "engineer", "frontend-engineer", "backend-engineer", "qa-engineer",
+                     "code-reviewer", "ux-designer"):
             self.assertEqual(self.run_resolve(role).stdout.strip(), "model-quality-tier")
 
     # (3) Changing the preset changes the resolved ID that resolve prints for subsequent calls
@@ -760,6 +774,8 @@ class SpecialistModelsTests(unittest.TestCase):
         specialist_profiles = [
             "architect.agent.md",
             "engineer.agent.md",
+            "frontend-engineer.agent.md",
+            "backend-engineer.agent.md",
             "qa-engineer.agent.md",
             "code-reviewer.agent.md",
             "ux-designer.agent.md",

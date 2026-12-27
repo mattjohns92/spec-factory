@@ -46,6 +46,8 @@ their responsibilities and tools, but must not weaken these rules.
 
 - Delegate only bounded work to the appropriate native specialist when authorized; state the
   objective, criteria, relevant paths, limits, and expected evidence.
+- In Factory guidance, "Engineer" means whichever engineering role is assigned: Engineer, Frontend
+  Engineer, or Backend Engineer. Only one Engineer edits a story's working tree at a time.
 - QA is read-only and reports exact checks, outcomes, skipped checks, and limitations. Code Review
   inspects the actual change and evidence without editing files or running commands.
 - Correct only authorized in-scope findings. Use the minimum remedy, add relevant regression

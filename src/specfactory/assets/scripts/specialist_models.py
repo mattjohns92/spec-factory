@@ -7,12 +7,19 @@ import sys
 import tempfile
 
 
-ROLES = ("architect", "engineer", "qa-engineer", "code-reviewer", "ux-designer")
+ROLES = (
+    "architect", "engineer", "frontend-engineer", "backend-engineer", "qa-engineer", "code-reviewer",
+    "ux-designer",
+)
+# A specialist Engineer without its own override uses the one set for Engineer.
+INHERITED_OVERRIDES = {"frontend-engineer": "engineer", "backend-engineer": "engineer"}
 TIERS = ("budget", "balanced", "quality")
 PRESETS = {
     "budget": {
         "architect": "balanced",
         "engineer": "balanced",
+        "frontend-engineer": "balanced",
+        "backend-engineer": "balanced",
         "qa-engineer": "budget",
         "code-reviewer": "balanced",
         "ux-designer": "balanced",
@@ -138,10 +145,13 @@ def save_config(path, config):
 
 
 def resolve_role(config, role):
-    """Return (model_id_or_None, source) with source override | preset:<tier> | unresolved."""
+    """Return (model_id_or_None, source) with source override | override:engineer | preset:<tier> | unresolved."""
     override = config["overrides"].get(role)
     if override:
         return override, "override"
+    parent = INHERITED_OVERRIDES.get(role)
+    if parent and config["overrides"].get(parent):
+        return config["overrides"][parent], f"override:{parent}"
     tier = PRESETS[config["preset"]][role]
     model = config["tiers"].get(tier)
     if model:

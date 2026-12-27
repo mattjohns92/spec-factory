@@ -27,8 +27,8 @@ Label recorded values as recorded evidence, not observed in this conversation, a
 
 Compare the stories, quantifying for each where evidence allows:
 
-- Engineering, QA, review, and UX passes;
-- remediation cycles and their reasons;
+- Engineering, QA, review, and UX passes, and Engineering passes and time by role where specialists were used;
+- remediation cycles and their reasons, and which role found each problem;
 - check time by class, and full-suite and E2E frequency;
 - reruns on an unchanged tree and repeated failures;
 - delegation failures (for example LIMITED or tooling-failure returns);

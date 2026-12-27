@@ -18,6 +18,8 @@ PROFILE_FILES = (
     "qa-engineer.agent.md",
     "code-reviewer.agent.md",
     "ux-designer.agent.md",
+    "frontend-engineer.agent.md",
+    "backend-engineer.agent.md",
 )
 REVIEWER_PROFILE = "code-reviewer.agent.md"
 REVIEWER_TOOLS = {"read", "grep", "glob"}
@@ -50,16 +52,23 @@ PROVIDERS = {
         ".claude/skills",
     ),
 }
+# On-demand engineering skills, named for the technology they cover.
+TECHNICAL_SKILLS = (
+    "factory-api", "factory-background-jobs", "factory-browser-testing", "factory-caching", "factory-data",
+    "factory-orm", "factory-postgres", "factory-python", "factory-react", "factory-typescript",
+    "factory-web-ui",
+)
 SKILL_FILES = (
     "factory-handoff", "factory-retro", "factory-session-handoff", "factory-ux-audit",
     "factory-ux-design", "factory-ux-guidelines", "factory-ux-review", "requirements-discovery",
+    *TECHNICAL_SKILLS,
 )
 # Shipped after v0.3.0: older installs may not have them. The install manifest check still
 # reports one that was recorded and is missing.
-OPTIONAL_PROFILES = (UX_PROFILE,)
+OPTIONAL_PROFILES = (UX_PROFILE, "frontend-engineer.agent.md", "backend-engineer.agent.md")
 OPTIONAL_SKILLS = (
     "factory-session-handoff", "factory-ux-audit", "factory-ux-design", "factory-ux-guidelines",
-    "factory-ux-review",
+    "factory-ux-review", *TECHNICAL_SKILLS,
 )
 
 _KEY_LINE = re.compile(r"([A-Za-z][A-Za-z0-9_-]*):(?: +(.*))?")
