@@ -34,6 +34,17 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
 
+## v0.9.0 Release Notes
+
+- Adds Frontend Engineer and Backend Engineer (Feature 028) beside the general-purpose Engineer, for Copilot and Claude Code. They are generated from the Engineer profile, with the same rules and tools. Factory Lead chooses the Engineer from the nature of the work, defaults to the general-purpose Engineer, and does not ask the owner. A story that needs both specialists is done one after the other from a recorded contract, then verified and reviewed once. Only one Engineer edits a story at a time.
+- Adds eleven technical skills that Engineers load only when the project and task match: `factory-react`, `factory-web-ui`, `factory-typescript`, `factory-browser-testing`, `factory-api`, `factory-data`, `factory-postgres`, `factory-orm` (Prisma, Drizzle, Kysely, SQLAlchemy and Django), `factory-caching` (including Redis and rate limits), `factory-background-jobs` and `factory-python`. Project instructions, approved designs and the project's own skills take precedence.
+- A specialist without its own model override uses the `engineer` override. Existing model preference files stay valid.
+- Execution reports show dispatches, time and check time for each Engineering role and in total, work by purpose including a new `integration` purpose, and time with two or more Engineers active. `scripts/factory_events.py record cycle` accepts `--found-by <role>`, and reports count remediation cycles by the role that found the problem. `summary` adds the matching measures. Older records keep their existing values.
+- Run `specfactory refresh` to upgrade. Customized managed files are kept unless you select them, so they won't have the new instructions. If a file of your own already exists at a new skill or profile path, refresh keeps it and reports that it is incomplete until you move it.
+- These are agent instructions, not runtime enforcement. No live agent run was made in either provider, so how Lead chooses Engineers and which skills load were not observed. The skills are concise general guidance, and Engineers are told to check installed versions.
+- The packaged Copilot Factory Lead profile is 36,826 characters, slightly shorter than in v0.8.0 but above GitHub's documented 30,000-character maximum. Its effect is unknown, and reducing it is separate work.
+- Whether specialists reduce rework is still to be measured on the next three to five application stories.
+
 ## v0.8.0 Release Notes
 
 - Adds three verification levels (Feature 027) for Copilot and Claude Code: story, feature-completion and release. Story verification is the default during a story: focused checks of the story and what it could plausibly affect, with evidence for every approved acceptance criterion. The full application E2E suite and other expensive whole-application suites are not a story default. Inexpensive whole-project checks such as typecheck, lint or a fast unit suite are still fine at story level.
