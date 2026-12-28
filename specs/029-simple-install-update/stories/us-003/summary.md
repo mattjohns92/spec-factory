@@ -18,8 +18,7 @@ Implementation was done by the coordinating session, not a delegated Engineer.
 
 ## Limitations
 
-- Nothing is published. Installing from PyPI is unverified until the first release.
-- The PyPI name is not reserved until then.
+- v0.10.0 was published to PyPI on 2026-12-28 and installing by name was verified on Windows. Upgrading the command from PyPI is unverified until a newer version is published.
 - Linux and macOS are unverified.
 
 [Execution report](execution-report.md)

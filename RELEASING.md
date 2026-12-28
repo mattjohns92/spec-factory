@@ -86,6 +86,9 @@ The workflow uses these actions, pinned to exact commits. Review the changes and
 - SHA-256 sdist: `730827dad4401dfee879d81955de4269bdefe91b9d3c60a7b48e9242449e241d`.
 - Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
 - Feature 029 QA and Code Review — **PASS** for all three stories after blocking findings were corrected and re-checked. The owner accepted all three stories with their disclosed limitations. Installing from PyPI could not be verified before the first publication.
+- Published 2026-12-28 UTC as [Spec Factory v0.10.0](https://github.com/mattjohns92/spec-factory/releases/tag/v0.10.0); tag points to commit `5523a0d65f8e4f395f0fb58e12f014db73fe0afe`. The release assets were downloaded again and match the hashes above.
+- Published to [PyPI](https://pypi.org/project/specfactory/0.10.0/) the same day by [workflow run 52252356273](https://github.com/mattjohns92/spec-factory/actions/runs/52252356273) after the owner approved it. PyPI reports the same two SHA-256 hashes.
+- With isolated `uv` folders on Windows, `uv tool install specfactory` installed 0.10.0 from PyPI — **PASS**. With no Spec Kit command available, `init` installed Spec Kit 1.0.6 and set up a new Claude project; the confirmation was supplied through the CLI's input function, not typed at a terminal. A project set up by the published v0.9.0 wheel was updated with `specfactory update`. Both projects were ready with the usual limitations. Upgrading the command itself from PyPI can only be checked when a newer version is published.
 
 ## v0.9.0 Release Notes
 
