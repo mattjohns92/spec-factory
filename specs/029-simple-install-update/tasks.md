@@ -41,12 +41,12 @@ Stories are delivered in order. Each stops for owner acceptance before the next 
 **Goal**: `uv tool install specfactory` works, and each publication needs owner approval.
 **Independent test**: check the release process without publishing.
 
-- [ ] T017 [P] [US3] Write tests for release checks in `tests/unit/test_release_check.py`
-- [ ] T018 [US3] Implement tag, version, marker and SHA-256 checks in `scripts/check_release.py`
-- [ ] T019 [US3] Add the approval-gated workflow in `.github/workflows/publish.yml`, with reviewed and pinned actions
-- [ ] T020 [US3] Rewrite the quick start, update and existing-user guidance in `README.md`, and update `RELEASING.md` and README tests
-- [ ] T021 [US3] Supply owner setup values in `specs/029-simple-install-update/stories/us-003/quickstart.md`
-- [ ] T022 [US3] Feature-completion verification, QA and Code Review, remediation, and checkpoint in `specs/029-simple-install-update/stories/us-003/`
+- [x] T017 [P] [US3] Write tests for release checks in `tests/unit/test_release_check.py`
+- [x] T018 [US3] Implement tag, version, marker and SHA-256 checks in `scripts/check_release.py`
+- [x] T019 [US3] Add the approval-gated workflow in `.github/workflows/publish.yml`, with reviewed and pinned actions
+- [x] T020 [US3] Rewrite the quick start, update and existing-user guidance in `README.md`, and update `RELEASING.md` and README tests
+- [x] T021 [US3] Supply owner setup values in `specs/029-simple-install-update/stories/us-003/quickstart.md`
+- [x] T022 [US3] Feature-completion verification, QA and Code Review, remediation, and checkpoint in `specs/029-simple-install-update/stories/us-003/`
 
 ## Dependencies
 

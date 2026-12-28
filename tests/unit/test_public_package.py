@@ -357,51 +357,32 @@ class DistributionMetadataTests(unittest.TestCase):
         self.assertTrue((PROJECT_ROOT / "scripts" / "install_factory.py").is_file())
         self.assertTrue((PROJECT_ROOT / "tests" / "unit" / "test_installer.py").is_file())
 
-    def test_release_readme_uses_the_versioned_github_wheel(self):
+    def test_readme_installs_and_updates_by_name_without_versions_or_addresses(self):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
-        version = load_pyproject()["project"]["version"]
-        install = readme.split("### Install\n", 1)[1].split("### Multi-Repository", 1)[0]
-        workspace = readme.split("### Multi-Repository VS Code Workspaces\n", 1)[1].split(
-            "### Refreshing an Existing Installation", 1
-        )[0]
-        refresh = readme.split("### Refreshing an Existing Installation\n", 1)[1].split(
-            "### Upgrading an Existing Installation", 1
-        )[0]
-        self.assertIn(f"Once v{version} is published", install)
-        self.assertIn("If using the previously published v0.1.8 wheel", install)
-        self.assertIn(f"Once v{version} is published", workspace)
-        self.assertIn("For the previously published v0.1.8 wheel", workspace)
-        self.assertIn("it does not include Requirements Discovery", install)
-        for section in (install, workspace):
-            for wheel_version in (version, "0.1.8"):
-                wheel = (
-                    f'https://github.com/mattjohns92/spec-factory/releases/download/v{wheel_version}/'
-                    f'specfactory-{wheel_version}-py3-none-any.whl'
-                )
-                commands = [line for line in section.splitlines() if wheel in line]
-                self.assertEqual(len(commands), 2)
-                self.assertTrue(all('uvx --from "' in line for line in commands))
-                self.assertTrue(any("specfactory init" in line and "--dry-run" in line for line in commands))
-                self.assertTrue(any("specfactory init" in line and "--dry-run" not in line for line in commands))
-                notice = "Once v" if wheel_version == version else "previously published v0.1.8"
-                self.assertLess(section.index(notice), section.index(wheel))
-                if section == workspace:
-                    self.assertTrue(all("--workspace" in line and "--target" in line for line in commands))
-        candidate_wheel = (
-            f'https://github.com/mattjohns92/spec-factory/releases/download/v{version}/'
-            f'specfactory-{version}-py3-none-any.whl'
-        )
-        self.assertIn(f"Once v{version} is published", refresh)
-        self.assertLess(refresh.index(f"Once v{version} is published"), refresh.index(candidate_wheel))
-        self.assertIn(f'uvx --from "{candidate_wheel}" specfactory refresh --workspace', refresh)
-        self.assertIn("For a Git repository, omit `--workspace`", refresh)
-        self.assertEqual(
-            set(re.findall(
-                r"releases/download/v(\d+\.\d+\.\d+)/specfactory-(\d+\.\d+\.\d+)-py3-none-any\.whl",
-                readme,
-            )),
-            {(version, version), ("0.1.8", "0.1.8")},
-        )
+        commands = [line.strip() for block in re.findall(r"```powershell\n(.*?)```", readme, re.DOTALL)
+                    for line in block.splitlines()]
+        for command in ("uv tool install specfactory", "specfactory init", "specfactory update",
+                        "uv tool install --force specfactory", "specfactory init --workspace"):
+            self.assertIn(command, commands)
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertNotRegex(command, r"https?://|\.whl|==|\d+\.\d+\.\d+")
+        self.assertNotIn("releases/download", readme)
+        # `refresh` is only for replacing edited files; everything else is `update`.
+        self.assertEqual(readme.count("specfactory refresh"), 1)
+        self.assertNotIn("Install and refresh", readme)
+        quick_start = readme.split("## Quick Start\n", 1)[1]
+        self.assertLess(quick_start.index("uv tool install specfactory"), quick_start.index("specfactory init"))
+        self.assertLess(quick_start.index("### Update"), quick_start.index("### Moving From an Earlier Version"))
+
+    def test_readme_links_work_outside_the_repository(self):
+        # PyPI shows the README without the repository around it.
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        headings = {re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
+                    for title in re.findall(r"^#+ (.+)$", readme, re.MULTILINE)}
+        for link in re.findall(r"\]\(([^)]+)\)", readme):
+            with self.subTest(link=link):
+                self.assertTrue(link.startswith("https://") or link.removeprefix("#") in headings)
 
     def test_approved_license_is_packaged_but_internal_release_checklist_is_not(self):
         targets = load_pyproject()["tool"]["hatch"]["build"]["targets"]

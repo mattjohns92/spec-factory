@@ -1,46 +1,85 @@
 # Spec Factory
 
+Spec Factory adds Factory Lead and specialist agents for VS Code GitHub Copilot Chat and Claude Code, plus supporting scripts, to a Git project that uses [Spec Kit](https://github.com/github/spec-kit). It does not run an autonomous coding agent or replace Spec Kit.
+
 ## Quick Start
 
-Spec Factory adds Factory Lead and specialist agents for VS Code GitHub Copilot Chat and Claude Code, plus supporting scripts for a Git project that uses Spec Kit. Its installer checks the project, shows one plan, and asks once before changing anything; it does not run an autonomous coding agent or replace Spec Kit.
-
-### Before You Start
-
-- Python 3.11 or newer, [`uv`](https://docs.astral.sh/uv/getting-started/installation/), and [Git](https://git-scm.com/downloads).
-- A project folder that is the root of a Git repository. From v0.10.0, `init` sets up Spec Kit for you if the project has none. With v0.9.0 and earlier, set up Spec Kit yourself first.
-- For Copilot, [VS Code with GitHub Copilot Chat](https://code.visualstudio.com/docs/copilot/chat/copilot-chat) and access to Copilot. For Claude, Claude Code and its supported project access.
-
-The installer never repairs, upgrades or overwrites an existing Spec Kit setup. If it finds incomplete Spec Kit files, it lists them and stops before changing anything.
+You need Python 3.11 or newer, [Git](https://git-scm.com/downloads) and [`uv`](https://docs.astral.sh/uv/getting-started/installation/). For Copilot, you also need [VS Code with GitHub Copilot Chat](https://code.visualstudio.com/docs/copilot/chat/copilot-chat); for Claude, Claude Code.
 
 ### Install
 
-Once v0.9.0 is published, open a terminal at the root of your Git project and use its wheel from GitHub Releases. Preview first, then install:
+Install the command once on your computer:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init
+uv tool install specfactory
 ```
 
-From v0.10.0, `init` shows one plan and asks once. Depending on what is missing, it will:
+If your terminal then cannot find `specfactory`, run `uv tool update-shell` and open a new terminal.
 
-1. Install the Spec Kit command (`specify-cli==1.0.6`) with `uv`.
+Then, in the root folder of each Git project:
+
+```powershell
+specfactory init
+```
+
+`init` shows one plan and asks once. Depending on what is missing, it will:
+
+1. Install the Spec Kit command with `uv`.
 2. Set up Spec Kit in the project. Spec Kit asks before continuing in a folder that is not empty, and `init` answers "yes" for you. It never uses `--force`. Spec Kit may reformat existing agent settings, such as `.claude/settings.json`.
 3. Add the Spec Factory files, and a local Git exclude entry for optional model preferences.
 
-Existing Spec Factory files are never overwritten. If one of your files is in the way, `init` names it and stops before anything is set up. Declining the plan changes nothing. If a step fails, `init` says what was completed; run it again to continue.
+Your existing files are not overwritten. If one is in the way, or Spec Kit is only partly set up, `init` names the files and stops before anything is set up. It never repairs, upgrades or replaces an existing Spec Kit setup. Declining the plan changes nothing. If a step fails, `init` says what was completed; run it again to continue.
 
-`--dry-run` lists every file without asking or changing anything. It may download Spec Kit to uv's cache to check an existing setup. Without a terminal, `init` only previews. `--non-interactive --yes` installs Spec Factory in a project whose Spec Kit already works; it never installs or sets up Spec Kit.
+### Update
+
+In the root folder of a project:
+
+```powershell
+specfactory update
+```
+
+`update` finds the newest version, shows a short summary and asks once. It updates the command first, then the project from that same version. If the command cannot be updated, the project is not touched.
+
+- Files you have not edited are updated, and new files are added for the assistants you already use.
+- Files you have edited are kept and listed. To replace some of them with the new version, run `specfactory refresh`, which shows the differences and asks which ones.
+- Files of your own at a path Spec Factory needs are never overwritten. `update` lists them; move or rename them, then run it again.
+- Model preferences and Spec Kit are not changed.
+
+Replaced files are saved in `.factory/refresh-backups`, which Git ignores. Delete old backups when you no longer need them. If an update is interrupted, run `specfactory update` again to finish it.
+
+### Moving From an Earlier Version
+
+If you used Spec Factory through a long `uvx` or download address, do this once, then use `specfactory update` in each project:
+
+```powershell
+uv tool install --force specfactory
+```
+
+This replaces only the command. Projects and workspaces installed by v0.1.8 or later can be updated directly. Earlier versions were not tested with `update`, so commit or back up such a project first.
+
+If an old automatic upgrade was interrupted (v0.1.5 or earlier), preview its recovery with `specfactory upgrade --recover --dry-run`. Recovery lists anything it cannot restore and leaves it in place.
+
+### Previews and Scripts
+
+`init --dry-run` lists every file, and `update --dry-run` shows every difference. Neither asks or changes the project, although they may download packages to uv's cache.
+
+Without a terminal, both commands only preview. In a script, add `--non-interactive --yes`:
+
+- `init` then installs Spec Factory in a project whose Spec Kit already works. It does not install or set up Spec Kit.
+- `update` then updates both the command and the project.
+
+Use `--target "C:\work\my-project"` to choose another folder.
 
 ### Factory Provider Selection
 
-From v0.10.0, `init` matches the project's active Spec Kit integration, Claude or Copilot. If the project has no Spec Kit, it asks which to use. (v0.9.0 and earlier default to Copilot.) Use `--provider` to choose yourself or to install both:
+`init` matches the project's active Spec Kit integration, Claude or Copilot. If the project has no Spec Kit, it asks which to use. Use `--provider` to choose yourself or to install both:
 
 ```powershell
 specfactory init --provider claude
 specfactory init --provider both
 ```
 
-Installing another provider later adds its files and keeps the existing ones. Spec Kit still has one active integration: Copilot-only needs active Spec Kit Copilot, Claude-only needs active Spec Kit Claude, and `both` works with either. If your choice does not match, `init` stops before changing anything. It never switches integrations; to do that yourself, see the next section.
+Installing another provider later adds its files and keeps the existing ones. This needs your existing Spec Factory files to match the installed version: if they are older, run `specfactory update` first; if you have edited any, `init` names them and stops. Spec Kit still has one active integration: Copilot-only needs active Spec Kit Copilot, Claude-only needs active Spec Kit Claude, and `both` works with either. If your choice does not match, `init` stops before changing anything. It never switches integrations; to do that yourself, see the next section.
 
 ### Choosing a Provider for the Next Feature
 
@@ -72,30 +111,16 @@ The existing Gitless `--workspace` mode remains Copilot-only; `--provider claude
 provider discovery or behavior; report that capability as unverified until checked in the
 corresponding provider runtime.
 
-If using the previously published v0.1.8 wheel, use these commands instead; it does not include Requirements Discovery or managed-file refresh:
-
-```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init
-```
-
-The dry run previews without setup commands, prompts, or project writes. These commands download wheels from GitHub Releases; they do not use PyPI.
-
 ### Multi-Repository VS Code Workspaces
 
-Once v0.9.0 is published, use its wheel for workspace installation. From the directory that contains your workspace, preview first, then install:
+A workspace is a folder without Git that holds at least two separate Git repositories. Set up Spec Kit there first, then install once for the whole workspace:
 
 ```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
+specify init --here --integration copilot
+specfactory init --workspace
 ```
 
-For the previously published v0.1.8 wheel, use:
-
-```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --workspace --target "C:\work\my-workspace"
-```
+`specfactory update` recognizes a workspace by itself. Workspaces support Copilot only.
 
 The target must be a Gitless workspace root outside any Git working tree and contain at least two independent child Git repositories. Spec Factory reads each child repository's path, branch, HEAD, and working-tree state, then installs one shared set of agents and scripts at the workspace root. It does not write files or Git metadata in child repositories, initialize Git at the root, change Git excludes, or prompt for model preferences. `.factory/workspace.json` records the child paths found during installation; readiness reports live child state and notes later inventory changes.
 
@@ -104,71 +129,6 @@ Spec Kit must be initialized and its Copilot integration valid at the workspace 
 Open the workspace root in VS Code so its `.github/agents` files are in the opened workspace. Readiness does not verify that Copilot Chat lists the agents or that live delegation works.
 
 VS Code's usual single-folder workspace is the simplest layout: open the physical parent directory directly. A saved multi-root `.code-workspace` is different. The installer still targets the physical parent directory, not the `.code-workspace` file; include that parent as a workspace folder or the parent's `.github/agents` directory is outside the open workspace. Opening only the individual service directories does not expose the shared parent agents. Some extensions and tools remain scoped to the first or active workspace folder, so a multi-root workspace does not guarantee that a Copilot session can navigate every service. Verify the picker and cross-service context in the actual session; file placement alone is not evidence of delegation.
-
-### Refreshing an Existing Installation
-
-Once v0.9.0 is published, run its wheel at the root of an existing Gitless workspace:
-
-```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory refresh --workspace
-```
-
-For a Git repository, omit `--workspace`. If a version of Spec Factory that includes `refresh`
-is installed as a persistent command, run this at the existing installation's root instead:
-
-```powershell
-specfactory refresh
-specfactory refresh --workspace
-```
-
-Use `--workspace` only at a Gitless workspace root with at least two independent child Git
-repositories. `--target "C:\work\my-workspace"` selects another root, and `--dry-run` shows a
-read-only preview. Unlike `init`, refresh uses the installed package and the existing version-1
-install manifest to review managed files. From v0.5.0, it also lists files that are new in the
-package as `new` and adds them with the same confirmation, but only for providers whose
-Factory Lead profile is recorded in that manifest; v0.4.0 and earlier update recorded files only.
-Refresh never adds another provider: use an explicit `specfactory init --provider ...` operation for
-that. It does not initialize Spec Kit or modify personal model preferences. This command is not
-available in the previously published v0.1.8 wheel.
-
-The preview identifies unchanged, outdated, customized, and blocked or unknown destinations.
-Customized files default to keep; enter multiple exact paths separated by commas to select them
-for replacement. Review the displayed differences and model-setting effects, then confirm the
-complete selection once. Without an interactive confirmation, nothing is changed. An occupied
-destination without trustworthy ownership evidence is not adopted or overwritten: inspect it and
-move or resolve it yourself before retrying. Files removed from the package are not deleted.
-
-Before each replacement, including the manifest, refresh makes and verifies a backup under the
-reported `.factory/refresh-backups/<id>/` directory. To restore, compare the backed-up and current
-versions, then copy the chosen backup to its original relative path. Reconcile the manifest record
-when restoring an older file; otherwise readiness and subsequent refreshes will report a mismatch.
-Keep the backup until you have checked both files and metadata. Failures and conflicts are reported
-as incomplete; completed files and available backups remain in place. Revalidation reduces but
-does not eliminate concurrent-change risks.
-
-### Upgrading an Existing Installation
-
-Automatic upgrade is disabled; `specfactory upgrade` is retained only for recovery with
-`--recover` after an interrupted earlier upgrade. It is not a provider-install or routine refresh
-path. **Do not use the v0.1.5 automatic upgrade.** It has a known safety defect: a concurrent save
-can be overwritten, and deeply nested Windows backups can fail. v0.1.8 refuses automatic upgrades
-before writing anything, even with `--yes` or `--replace`. Fresh `init` still works. Migrate side by
-side instead:
-
-```powershell
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project" --dry-run
-uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.1.8/specfactory-0.1.8-py3-none-any.whl" specfactory init --target "C:\work\new-project"
-```
-
-These v0.1.8 migration examples do not install Requirements Discovery. Use the latest published wheel URL from the installation section to include it.
-
-1. Keep the existing installation untouched and make a separate backup. Record Git status and refs, including local branches, and preserve uncommitted and untracked work before copying anything.
-2. Prepare a separate Git project or Gitless workspace with a valid Spec Kit Copilot integration. For a workspace, add `--workspace` to both commands and prepare separate copies of the child repositories first. Preserve their Git histories and local refs individually; a clone alone does not include uncommitted or untracked work. Do not copy one child's `.git` into another or flatten the workspace into a single repository.
-3. Preview and run fresh `init` in the new location. Do not copy the old install manifest, workspace inventory, or the managed files wholesale; a project copy that already contains managed files may be refused. Leave the installer-generated manifest and inventory in place.
-4. Compare the old and new `specs/` contents, Spec Kit configuration, `.factory/model-preferences.json`, custom agents, and other local changes. Preserve existing specifications and their associated records, including uncommitted and untracked files; check for collisions before copying and never overwrite newer work. Migrate only the changes you approve. Keep preferences local and out of Git. Port agent customizations selectively without silently replacing the bundled profiles.
-5. Run `python scripts/check_factory_readiness.py --root .` in the new root. Verify the migrated configuration, Copilot agent discovery, and each child's refs and working-tree state before switching. Keep the original root available so you can switch back without copying over newer work.
-
-For a previously interrupted upgrade, use the v0.1.8 `specfactory upgrade --recover --dry-run --target <original-root>` first. Recovery reports unresolved material by exact path, including unexpected files, directories, or links beside the transaction journal. It preserves those entries, exits nonzero, and does not mark the transaction recovered. Compare live files with `files` and `displaced` under the reported backup (inside the Git directory or `.factory/upgrade-backups` for a workspace). Preserve all versions in a separate location before resolving manually. If the preview finds no conflicts and you choose to restore eligible files, re-run without `--dry-run`; ownership is checked again. Recovery is not a migration step.
 
 ### Choose Factory Lead
 
@@ -194,7 +154,7 @@ On a QA or review defect, Lead coordinates corrections and fresh verification an
 
 The owner must explicitly approve destructive, sensitive, out-of-workspace, external, and other high-risk actions. Native permissions and agent instructions are not a sandbox; their enforcement depends on the runtime. Missing telemetry is unknown, not evidence that an action succeeded or a reason by itself to block routine work.
 
-New installations do not install factory workflow hooks or the old controller. Existing installations are not automatically changed: review their old hooks and instructions during the side-by-side migration above.
+New installations do not install factory workflow hooks or the old controller. `update` does not remove them from an existing installation; review old hooks and instructions yourself.
 
 Add project-specific agents under `.github/agents/` and skills under `.github/skills/`, following your Copilot runtime's discovery conventions. Factory Lead can delegate to an appropriate available specialist without registering it in a factory controller. Verify discovery in your own runtime; the installer and readiness check validate only the bundled core team.
 
@@ -214,7 +174,7 @@ A handoff is supporting context, not approval: the Spec Kit artifacts and curren
 
 You can also give the file to a reviewer who has no repository access. Redaction depends on the agent following instructions, so skim the file before sharing it externally. Installation and readiness checks confirm file distribution, not live skill discovery or behavior, so verify those in your own Copilot or Claude Code runtime.
 
-This skill needs v0.4.0 or later; v0.3.0 installations stay valid without it. With v0.5.0 or later, `specfactory refresh` adds it. With v0.4.0 itself, refresh does not add files: run `specfactory refresh`, then `specfactory init --provider <copilot|claude|both>` for the providers you have installed. For a Gitless workspace, pass `--workspace` to each command and omit `--provider`. `init` writes nothing if an existing provider file still differs from the package, including a customization or `model` setting that refresh kept, and lists each conflict for you to resolve first.
+Existing installations get this skill with `specfactory update`.
 
 ### Engineers and Technical Skills
 
@@ -222,13 +182,13 @@ Factory Lead chooses who implements each story and records the reason in `tasks.
 
 Engineers load a short technical skill only when it matches the project and the task: `factory-react`, `factory-web-ui`, `factory-typescript`, `factory-browser-testing`, `factory-api`, `factory-data`, `factory-postgres`, `factory-orm` (Prisma, Drizzle, Kysely, SQLAlchemy and Django), `factory-caching` (including Redis and rate limits), `factory-background-jobs` and `factory-python`. Your project's constitution, instructions, approved designs and own skills take precedence. Work in other technologies follows the project's existing code.
 
-To add these to an existing installation, run `specfactory refresh` from a release that includes them. Tests cover the instructions and their installation; how well an agent follows them varies between runs and providers.
+Existing installations get these with `specfactory update`. Tests cover the instructions and their installation; how well an agent follows them varies between runs and providers.
 
 ### UX Design and Review
 
 From v0.5.0, Factory Lead decides once per feature whether it materially changes what people see or do. If it does, the UX Designer contributes a design during planning, recorded in `plan.md` with no extra approval. Once the story is built, a fresh UX Designer context attempts user goals in the running app before reading the design or code. Open critical or major findings block acceptance unless you waive them. Backend-only work gets neither.
 
-To add the UX Designer to an existing installation, run `specfactory refresh` from v0.5.0 or later; v0.4.0 and earlier do not include it. This is an AI walkthrough, not feedback from your users, and its behavior varies between runs.
+Existing installations get the UX Designer with `specfactory update`. This is an AI walkthrough, not feedback from your users, and its behavior varies between runs.
 
 #### Project UX Guidelines
 
@@ -236,7 +196,7 @@ Ask Factory Lead in ordinary language, for example "Create UX guidelines for thi
 
 To change a rule, ask for the change. You see the exact wording before and after, the reason, any conflicts, and the affected features, and nothing changes until you approve. Approved guidelines rank below the project constitution and apply to later user-facing work. Creating or amending them changes no application code; resulting fixes are listed for you to request separately.
 
-The file belongs to your project: `specfactory init` and `specfactory refresh` never create, change, or track it. Guidelines are optional, and without them general usability principles apply. Existing installations get this skill in the same way as the UX Designer.
+The file belongs to your project: `specfactory init` and `specfactory update` never create, change, or track it. Guidelines are optional, and without them general usability principles apply. Existing installations get this skill in the same way as the UX Designer.
 
 #### Usability Audits
 
@@ -294,13 +254,13 @@ Classes are `focused-unit`, `component`, `integration`, `e2e`, `full-suite`, `ty
 
 To compare stories, run `python scripts/factory_events.py summary [story-or-feature ...] [--output PATH]`. With no arguments it reads every `specs/*/stories/*/execution-events.jsonl`; a feature, a story (`<feature>/us-NNN`), a story folder, or an event file narrows it. It prints concise Markdown to stdout, or writes the named file with `--output`: the number of stories, the average, median, and total of each measure (wall clock, Engineering, QA, and Code Review passes, remediation cycles, check time, full-suite runs by declared class, whole-suite test runs derived from each command, E2E runs, focused runs, broad runs, full-application E2E runs, and recorded owner interventions and waiting), remediation frequency, common rework reasons, and a per-story table. It uses the same computations as the reports and only reads the event files. A measure a story did not record counts as unknown for that story and is excluded from averages and medians, never treated as zero. Like `report`, it always exits successfully and prints a single warning when nothing can be summarised. Factory Retro may read the reports and this summary as recorded evidence.
 
-Recording never blocks delivery: `record` and `report` always exit successfully and print a single warning on failure, which Lead discloses at the checkpoint. Timing reflects Lead's turn boundaries rather than each specialist's internal start, and agents follow the recording instructions probabilistically, so missing events appear as gaps. Native provider hook timing is optional; see below. A check killed by a POSIX signal is recorded with exit status 128 plus the signal number. On Windows, NTSTATUS exit codes (for example from a crashed process) may not pass through unchanged on Python earlier than 3.12.8 or 3.13.1. The working-tree fingerprint ignores nested repositories, and its cost grows with repository size. Runs of the same command are treated as equivalent whatever `--class` was declared; the report derives each command's scope (whole-suite, targeted, or unknown) heuristically and shows where it disagrees with the declared class. When a specialist's interval included a usage limit or a session end, Lead records the return with `--interrupted usage-limit|session-end` (or `--interrupted` alone for unknown), and the report shows that interval as elapsed time with an interruption rather than active time. In the Copilot cloud agent, local files do not persist, so analytics are unavailable there. Installations without the script stay valid; run `specfactory refresh` from a release that includes it to add it.
+Recording never blocks delivery: `record` and `report` always exit successfully and print a single warning on failure, which Lead discloses at the checkpoint. Timing reflects Lead's turn boundaries rather than each specialist's internal start, and agents follow the recording instructions probabilistically, so missing events appear as gaps. Native provider hook timing is optional; see below. A check killed by a POSIX signal is recorded with exit status 128 plus the signal number. On Windows, NTSTATUS exit codes (for example from a crashed process) may not pass through unchanged on Python earlier than 3.12.8 or 3.13.1. The working-tree fingerprint ignores nested repositories, and its cost grows with repository size. Runs of the same command are treated as equivalent whatever `--class` was declared; the report derives each command's scope (whole-suite, targeted, or unknown) heuristically and shows where it disagrees with the declared class. When a specialist's interval included a usage limit or a session end, Lead records the return with `--interrupted usage-limit|session-end` (or `--interrupted` alone for unknown), and the report shows that interval as elapsed time with an interruption rather than active time. In the Copilot cloud agent, local files do not persist, so analytics are unavailable there. Installations without the script stay valid; run `specfactory update` to add it.
 
 #### Native Hook Timing (Optional)
 
 Provider hooks can record when each specialist actually starts and stops. The report then shows that time labelled `hook` in section B and uses it instead of Lead's dispatch-to-return time for the same invocation (same role, overlapping interval), so nothing is counted twice. Only the Factory roles count as specialists; other subagents, such as `Explore`, `Plan`, `general-purpose`, or your own custom agents, are listed separately in section B as other subagents and are not counted in specialist time, concurrency, or potential improvements. Hooks record only session start and end and subagent start and stop: the provider ids, the role, the event type, and the time. Prompts, responses, transcripts, and transcript paths are never stored. The handler, `python scripts/factory_events.py hook <claude|copilot> [event]`, prints nothing, always exits 0, and never blocks a tool call. With no active story, hook events go to `.factory/analytics/unassigned.jsonl`. When no hook events were recorded, section G says hook events were unavailable, which is normal when hooks are not set up or the folder is not trusted.
 
-- **Copilot:** Copilot installations include `.github/hooks/factory-analytics.json`, which calls the handler on `sessionStart`, `sessionEnd`, `subagentStart`, and `subagentStop`, with no tool hooks. Copilot runs repository hooks only in a trusted folder. In Copilot CLI, choose to remember the folder at the folder-trust prompt (stored as `trustedFolders` in `~/.copilot/config.json`), or pass `--trust-folder` for one prompt-mode session. Untrusted folders record nothing and show no error. The PowerShell commands are wrapped in `try { … } catch {}; exit 0`, so they exit 0 even when Python is missing or `$ErrorActionPreference` is `Stop`; this was verified on Windows PowerShell 5.1 only, and PowerShell 7 has not been verified. If the script is missing, Copilot CLI shows a hook warning on stderr for each lifecycle event, and the session and its subagents continue normally (observed in Copilot CLI 1.0.125). Subagent events fire for custom agents such as the Factory specialists, not for `general-purpose`. Install and refresh never overwrite an existing `.github/hooks/factory-analytics.json` with different content or touch other hook files. VS Code Copilot Chat has not been verified.
+- **Copilot:** Copilot installations include `.github/hooks/factory-analytics.json`, which calls the handler on `sessionStart`, `sessionEnd`, `subagentStart`, and `subagentStop`, with no tool hooks. Copilot runs repository hooks only in a trusted folder. In Copilot CLI, choose to remember the folder at the folder-trust prompt (stored as `trustedFolders` in `~/.copilot/config.json`), or pass `--trust-folder` for one prompt-mode session. Untrusted folders record nothing and show no error. The PowerShell commands are wrapped in `try { … } catch {}; exit 0`, so they exit 0 even when Python is missing or `$ErrorActionPreference` is `Stop`; this was verified on Windows PowerShell 5.1 only, and PowerShell 7 has not been verified. If the script is missing, Copilot CLI shows a hook warning on stderr for each lifecycle event, and the session and its subagents continue normally (observed in Copilot CLI 1.0.125). Subagent events fire for custom agents such as the Factory specialists, not for `general-purpose`. Install and update never overwrite your own or an edited `.github/hooks/factory-analytics.json` with different content or touch other hook files. VS Code Copilot Chat has not been verified.
 - **Claude Code:** the Factory does not ship or write Claude settings, because the installer never merges settings files. To opt in, add this to your personal `.claude/settings.local.json` (if the file already has a `hooks` object, add these four entries to it by hand):
 
 ```json
@@ -338,21 +298,21 @@ Roles are `architect`, `engineer`, `frontend-engineer`, `backend-engineer`, `qa-
 Requires Python 3.11 or newer and `uv`. Run the product unit tests with:
 
 ```text
-python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup tests.unit.test_update
+python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup tests.unit.test_update tests.unit.test_release_check
 ```
 
 The disposable installer workflow requires the `specify` CLI. The distribution tests build and install from local artifacts; their pinned build dependencies must already be available for offline use.
 
 `build-constraints.txt` supplies the hash-pinned dependencies for reproducible offline builds. Historical v0.1.0 archives are retained in the `v0.1.0` Git tag and GitHub release, not in the current checkout. Build new candidate artifacts outside the checkout.
 
-See [RELEASING.md](RELEASING.md) for the root-level build and release checks.
+See [RELEASING.md](https://github.com/mattjohns92/spec-factory/blob/main/RELEASING.md) for the root-level build and release checks.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/mattjohns92/spec-factory/blob/main/LICENSE).
 
 ## Limitations
 
-- For a Git project, `init` sets up Spec Kit only when none is present (from v0.10.0). An existing setup must be valid, and a workspace must have a valid Copilot integration. `--force` is never used.
-- Managed-file refresh requires trustworthy installation metadata and explicit confirmation; uninstallation is not automated. Review the install manifest and `git status` before committing project changes.
-- Each release must include the approved license and a wheel whose version matches the release URL.
+- For a Git project, `init` sets up Spec Kit only when none is present. An existing setup must be valid, and a workspace must have a valid Copilot integration. `--force` is never used.
+- Updating a project needs its intact install record and your confirmation; uninstallation is not automated. Review the install manifest and `git status` before committing project changes.
+- Installing and updating are tested on Windows. Linux and macOS are not verified.

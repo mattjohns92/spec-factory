@@ -453,6 +453,20 @@ class PreviewAndConsentTests(PublicCliCase):
                     self.assertIn(words, world.prompts()[0][2])
                     self.assertNotIn("Add 0", world.prompts()[0][2])
 
+    def test_a_slow_first_start_of_the_new_spec_kit_command_is_waited_for(self):
+        world = self.world(specify=False, spec_kit="absent", integration="claude")
+        original, slept = world.query, []
+
+        def query(arguments, cwd=None, timeout=None):
+            if list(arguments) == ["/bin/specify", "--version"] and not slept:
+                slept.append(timeout)
+                if timeout < 60:
+                    raise subprocess.TimeoutExpired(arguments, timeout)
+            return original(arguments, cwd, timeout)
+        world.query = query
+        self.assertEqual(self.run_cli(world, "init", answers=["1", "y"]), 0, self.text(world))
+        self.assertEqual(slept, [cli.FIRST_START_TIMEOUT_SECONDS])
+
     def test_the_plan_says_when_git_ignores_the_new_files(self):
         world = self.world()
         world.dry = (0, "[warning]   .claude/a is ignored by .gitignore:1:.claude/; it will not be shared\n"

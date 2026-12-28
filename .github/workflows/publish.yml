@@ -1,0 +1,78 @@
+# Publishes an existing GitHub release to PyPI. It never builds: PyPI gets the exact files that were verified.
+# Started by hand, and it waits for the owner's approval in the protected "pypi" environment.
+# See "Publishing to PyPI" in RELEASING.md.
+name: Publish to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, for example v0.10.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-to-pypi
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the release files
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check that the pypi environment requires approval and limits branches
+        # GitHub silently creates a missing environment without any protection.
+        run: |
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi" \
+            --jq 'if .deployment_branch_policy == null then 0 else
+              [.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length end') || reviewers=0
+          if ! [ "$reviewers" -ge 1 ]; then
+            echo "::error::The pypi environment needs a required reviewer and a branch limit. Set it up as RELEASING.md describes."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Download the release files
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/dist"
+      - name: Compare them with the approved release
+        run: |
+          set -o pipefail
+          python3 scripts/check_release.py --tag "$TAG" --dist "$RUNNER_TEMP/dist" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to PyPI
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/specfactory/
+    permissions:
+      id-token: write # proves this workflow's identity to PyPI; there is no stored password or token
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

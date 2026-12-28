@@ -24,6 +24,7 @@ UV_INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
 SPECIFY_PACKAGE = project_setup.SPECIFY_PACKAGE
 MINIMUM_PYTHON = (3, 11)
 PROBLEM_LIMIT = 10
+FIRST_START_TIMEOUT_SECONDS = 120
 PROVIDER_NAMES = {"copilot": "Copilot", "claude": "Claude", "both": "Claude and Copilot"}
 
 
@@ -471,6 +472,13 @@ class _Onboarding:
             )
         self.changes.append("installed the Spec Kit command")
         previous = found.spec_kit.kind
+        specify = self.which("specify")
+        if specify:
+            # The first start after installation can be slow, and the usual checks would time out.
+            try:
+                self.query([specify, "--version"], self.target, FIRST_START_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # the inspection below reports what is wrong
         found = self.inspect()
         if found.cli_missing:
             return found, self.stop(
