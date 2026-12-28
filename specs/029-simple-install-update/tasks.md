@@ -28,13 +28,13 @@ Stories are delivered in order. Each stops for owner acceptance before the next 
 **Goal**: `update` brings the command and project up to date with one confirmation.
 **Independent test**: update from a local package source holding two versions, in isolated `uv` folders.
 
-- [ ] T010 [P] [US2] Write tests for eligibility, preview, version verification, fingerprint mismatch and failures in `tests/unit/test_update.py`
-- [ ] T011 [US2] Add the versioned project plan and fingerprint to `src/specfactory/refresh.py`
-- [ ] T012 [US2] Implement the update flow in `src/specfactory/update.py` and `src/specfactory/cli.py`; hide `refresh` and point `upgrade` to `update`
-- [ ] T013 [US2] Replace `specfactory refresh` guidance in `factory-source/`, the Factory Lead profiles and `scripts/check_factory_readiness.py`, then regenerate assets
-- [ ] T014 [US2] Add real self-update tests, including Windows, in `tests/integration/test_update_workflow.py`; register the module in `pyproject.toml` and the package tests
-- [ ] T015 [US2] Check updates from v0.8.0 and v0.9.0 projects and workspaces, and Linux if Docker is available; write `specs/029-simple-install-update/stories/us-002/quickstart.md`
-- [ ] T016 [US2] Story verification with the full suite, QA and Code Review, remediation, and checkpoint in `specs/029-simple-install-update/stories/us-002/`
+- [x] T010 [P] [US2] Write tests for eligibility, preview, version verification, fingerprint mismatch and failures in `tests/unit/test_update.py`
+- [x] T011 [US2] Add the versioned project plan and fingerprint to `src/specfactory/refresh.py`
+- [x] T012 [US2] Implement the update flow in `src/specfactory/update.py` and `src/specfactory/cli.py`; hide `refresh` and point `upgrade` to `update`
+- [x] T013 [US2] Replace `specfactory refresh` guidance in `factory-source/`, the Factory Lead profiles and `scripts/check_factory_readiness.py`, then regenerate assets
+- [x] T014 [US2] Add real self-update tests, including Windows, in `tests/integration/test_update_workflow.py`; register the module in `pyproject.toml` and the package tests
+- [x] T015 [US2] Check updates from v0.8.0 and v0.9.0 projects and workspaces, and Linux if Docker is available; write `specs/029-simple-install-update/stories/us-002/quickstart.md`
+- [x] T016 [US2] Story verification with the full suite, QA and Code Review, remediation, and checkpoint in `specs/029-simple-install-update/stories/us-002/`
 
 ## Phase 4: US-003 - Install by name (P3)
 

@@ -2400,7 +2400,7 @@ class ProfileTests(unittest.TestCase):
                     "without waiting to be asked", "python scripts/factory_events.py report",
                     "link `execution-report.md` from the story `summary.md`",
                     "Recording and reporting never gate delivery", "disclose the failure at the checkpoint",
-                    "report execution analytics as unavailable and recommend `specfactory refresh`",
+                    "report execution analytics as unavailable and recommend `specfactory update`",
                     "Never reconstruct or estimate timings",
                     "record story-end` when the owner accepts the story or it is abandoned",
                     "using the role names factory-lead, architect, engineer, frontend-engineer, backend-engineer, "

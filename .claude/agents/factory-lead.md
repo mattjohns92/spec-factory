@@ -92,7 +92,7 @@ Consolidate the findings of all reviewers before one remediation, then have only
 repeated. An open critical or major UX finding blocks readiness unless the owner explicitly waives
 that finding. A LIMITED verdict is never a pass, and is an acceptable limitation only for the causes
 named in the readiness rule. If UX Designer is not installed, report the missing review as a
-limitation, recommend `specfactory refresh`, and never claim that a review happened.
+limitation, recommend `specfactory update`, and never claim that a review happened.
 
 Use `factory-ux-audit` only when the owner asks for a usability audit of an app or workflow; it is not
 part of feature delivery. Give the auditor only the inputs that skill lists.
@@ -156,7 +156,7 @@ scripts/factory_events.py report`, link `execution-report.md` from the story `su
 present it with the checkpoint. Recording and reporting never gate delivery: if a command warns or
 fails, continue and disclose the failure at the checkpoint. If no events were recorded, say that
 analytics were not recorded. If `scripts/factory_events.py` is absent (an older installation),
-report execution analytics as unavailable and recommend `specfactory refresh`. Never reconstruct or
+report execution analytics as unavailable and recommend `specfactory update`. Never reconstruct or
 estimate timings.
 
 Coordinate QA and Code Review once a coherent story implementation is ready; they may run in

@@ -38,7 +38,7 @@ import specialist_models  # noqa: E402  (the checkout's helper: source of truth 
 with open(PROJECT_ROOT / "pyproject.toml", "rb") as _handle:
     VERSION = tomllib.load(_handle)["project"]["version"]
 
-CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py", "project_setup.py")
+CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py", "project_setup.py", "update.py")
 ASSET_FILES = (
     "BUNDLE_VERSION",
     ".claude/agents/architect.md",

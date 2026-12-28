@@ -271,7 +271,7 @@ class UxSkillTests(PhraseTestCase):
             "with the results afterwards",
             "stop the app if you started it. Compare the worktree with the state you noted, since browser "
             "tools can save screenshots there, and report any changes the audit left",
-            "If UX Designer is not installed, say so and recommend `specfactory refresh`",
+            "If UX Designer is not installed, say so and recommend `specfactory update`",
             "Do not present your own reading as an audit",
         ))
 
@@ -402,7 +402,7 @@ class UxWorkflowTests(PhraseTestCase):
             "critical or major UX finding blocks readiness unless the owner explicitly waives that finding",
             "A LIMITED verdict is never a pass, and is an acceptable limitation only for the causes "
             "named in the readiness rule",
-            "recommend `specfactory refresh`", "never claim that a review happened",
+            "recommend `specfactory update`", "never claim that a review happened",
         ))
 
     def test_lead_records_and_passes_interaction_expectations(self):

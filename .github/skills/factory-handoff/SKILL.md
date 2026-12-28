@@ -18,7 +18,7 @@ Factory Lead chooses, without asking the owner, and records the choice with a on
 
 Only one Engineer edits a story's working tree at a time. An Engineer who needs a contract change returns it to Factory Lead, who updates the record before work continues.
 
-Send a correction to the Engineer suited to the affected code, within the one consolidated remediation. When it spans both sides, use the general-purpose Engineer. If a specialist is not installed, use Engineer and recommend `specfactory refresh`.
+Send a correction to the Engineer suited to the affected code, within the one consolidated remediation. When it spans both sides, use the general-purpose Engineer. If a specialist is not installed, use Engineer and recommend `specfactory update`.
 
 When joining the two parts is substantial, give integration its own assignment and record its dispatch with `--purpose integration`. Record each remediation cycle with `--found-by <role>`, naming the role that found the problem.
 

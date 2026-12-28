@@ -338,7 +338,7 @@ Roles are `architect`, `engineer`, `frontend-engineer`, `backend-engineer`, `qa-
 Requires Python 3.11 or newer and `uv`. Run the product unit tests with:
 
 ```text
-python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup
+python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup tests.unit.test_update
 ```
 
 The disposable installer workflow requires the `specify` CLI. The distribution tests build and install from local artifacts; their pinned build dependencies must already be available for offline use.

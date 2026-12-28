@@ -319,7 +319,7 @@ class ParsingAndTargetTests(PublicCliCase):
         parser = cli._build_parser()
         self.assertEqual(parser.prog, "specfactory")
         self.assertNotIn("factory", parser._subparsers._group_actions[0].choices)
-        self.assertEqual(list(parser._subparsers._group_actions[0].choices), ["init", "upgrade", "refresh"])
+        self.assertEqual(list(parser._subparsers._group_actions[0].choices), ["init", "update", "project-update", "upgrade", "refresh"])
 
 
 class WorkspaceCliTests(PublicCliCase):
@@ -460,18 +460,30 @@ class PreviewAndConsentTests(PublicCliCase):
         self.run_cli(world, "init", answers=["y"])
         self.assertIn("Git ignores 1 of these files (for example .claude/a)", world.prompts()[0][2])
 
-    def test_many_conflicts_are_shortened_and_an_older_installation_points_to_refresh(self):
+    def test_edited_and_outdated_files_get_the_command_that_resolves_them(self):
+        for name, content in (("old", b"installed"), ("mine", b"edited")):
+            (self.target / name).write_bytes(content)
+        (self.target / MANIFEST).parent.mkdir(parents=True)
+        recorded = READINESS.fingerprint(b"installed")
+        (self.target / MANIFEST).write_text(
+            json.dumps({"files": {"old": recorded, "mine": recorded}}), encoding="utf-8")
+        world = self.world()
+        world.dry = (1, "[conflict]  old: different content\n[conflict]  mine: different content")
+        self.assertEqual(self.run_cli(world, "init"), 1)
+        text = self.text(world)
+        self.assertIn("1 of its files differ from this version. Run `specfactory update` first.", text)
+        self.assertIn("  mine\nTo choose which to replace with the new version, run `specfactory refresh`.", text)
+        self.assertNotIn("Move or rename", text)
+
+    def test_many_conflicts_are_shortened(self):
         world = self.world()
         world.dry = (1, "\n".join(f"[conflict]  file{n}: different content" for n in range(30)))
-        (self.target / MANIFEST).parent.mkdir(parents=True)
-        (self.target / MANIFEST).write_text('{"files": {"file3": "sha256:x"}}', encoding="utf-8")
         self.assertEqual(self.run_cli(world, "init"), 1)
         text = self.text(world)
         self.assertEqual(text.count("[conflict]"), 10)
         self.assertIn("... and 20 more", text)
-        self.assertLess(text.index("specfactory refresh"), text.index("[conflict]"))
 
-    def test_refresh_is_not_suggested_for_files_that_are_the_users_own(self):
+    def test_updating_is_not_suggested_for_files_that_are_the_users_own(self):
         (self.target / MANIFEST).parent.mkdir(parents=True)
         (self.target / MANIFEST).write_text('{"files": {"other": "sha256:x"}}', encoding="utf-8")
         for output in ("[conflict]  mine: different content", "Refused: preferences are already tracked by Git"):
@@ -480,6 +492,7 @@ class PreviewAndConsentTests(PublicCliCase):
             with self.subTest(output=output):
                 self.assertEqual(self.run_cli(world, "init"), 2)
                 self.assertNotIn("specfactory refresh", self.text(world))
+                self.assertNotIn("specfactory update", self.text(world))
                 self.assertIn(output, self.text(world))
 
     def test_a_preview_with_conflicts_does_not_promise_an_installation(self):

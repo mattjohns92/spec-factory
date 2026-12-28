@@ -1,4 +1,4 @@
-"""`specfactory init`: guided installation of the interactive Software Factory.
+"""The `specfactory` command line, and `specfactory init`, the guided installation.
 
 Everything `init` will do is shown in one plan and approved once. Project writes are performed by
 Spec Kit's own setup command and the bundled installer engine; this module inspects, previews, asks,
@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-from . import bundle, project_setup
+from . import bundle, project_setup, update
 
 EXIT_OK = 0
 EXIT_INCOMPLETE = 1
@@ -295,31 +295,52 @@ class _Onboarding:
     def show_problems(self, result):
         """Show only what stops the installation, not every file that would have been added."""
         lines = (result.stdout or "").splitlines()
-        conflicts = [line for line in lines if line.startswith("[conflict]")]
-        for line in conflicts[:PROBLEM_LIMIT]:
-            self.emit(line)
-        if len(conflicts) > PROBLEM_LIMIT:
-            self.emit(f"... and {len(conflicts) - PROBLEM_LIMIT} more; `specfactory init --dry-run` lists them all.")
-        if conflicts:
-            self.emit("Spec Factory never overwrites these. Move or rename your versions, then re-run.")
-        else:
+        conflicts = {}
+        for line in lines:
+            match = re.match(r"\[conflict\]\s+(.+?): ", line)
+            if match:
+                conflicts[match[1]] = line
+        if not conflicts:
             self.show_engine(result)
             return
+        outdated, edited = self.recorded_files(conflicts)
+        if outdated:
+            self.emit(f"This project already has Spec Factory, and {len(outdated)} of its files differ from this "
+                      "version. Run `specfactory update` first.")
+        if edited:
+            self.emit("You have edited these Spec Factory files, so `init` does not replace them:")
+            self.show_paths(edited)
+            self.emit("To choose which to replace with the new version, run `specfactory refresh`.")
+        others = [line for path, line in conflicts.items() if path not in outdated and path not in edited]
+        if others:
+            self.show_paths(others)
+            self.emit("Spec Factory never overwrites these. Move or rename your versions, then re-run.")
         if result.stderr:
             print(result.stderr.rstrip("\n"), file=sys.stderr)
 
-    def has_outdated_files(self, plan):
-        """True when a conflicting file came from Spec Factory, which only a refresh can update."""
+    def show_paths(self, lines):
+        for line in lines[:PROBLEM_LIMIT]:
+            self.emit(f"  {line}")
+        if len(lines) > PROBLEM_LIMIT:
+            self.emit(f"  ... and {len(lines) - PROBLEM_LIMIT} more; `specfactory init --dry-run` lists them all.")
+
+    def recorded_files(self, paths):
+        """Return the given paths that Spec Factory installed: those left as installed, and those edited."""
         try:
             manifest = json.loads(
                 (Path(self.target) / self.readiness.MANIFEST_PATH).read_text(encoding="utf-8")
             )
-            recorded = set(manifest["files"])
+            recorded = {path: manifest["files"][path] for path in paths if path in manifest["files"]}
         except (OSError, ValueError, KeyError, TypeError):
-            return False
-        return any(
-            path in recorded for path in re.findall(r"^\[conflict\]\s+(.+?): ", plan.stdout or "", re.MULTILINE)
-        )
+            return [], []
+        outdated, edited = [], []
+        for path, value in recorded.items():
+            try:
+                same = self.readiness.fingerprint((Path(self.target) / path).read_bytes()) == value
+            except OSError:
+                same = False
+            (outdated if same else edited).append(path)
+        return outdated, edited
 
     def factory_steps(self, plan):
         """Describe every change in the installer's plan, or return None when it has none."""
@@ -595,7 +616,8 @@ def _build_parser():
         prog="specfactory",
         description="Install Spec Factory and keep it up to date.",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    # Commands missing from this list still work; they are for recovery or for other versions of this tool.
+    commands = parser.add_subparsers(dest="command", required=True, metavar="{init,update}")
     init = commands.add_parser(
         "init",
         help="install into the project in the current directory (or --target)",
@@ -620,10 +642,34 @@ def _build_parser():
         "--yes", action="store_true",
         help="with --non-interactive: authorize only the Spec Factory install when prerequisites pass",
     )
+    newer = commands.add_parser(
+        "update",
+        help="update this command and the project in the current directory (or --target)",
+        description="Show a short summary, ask once, then update the specfactory command and the current "
+                    "project. Files you have edited are kept.",
+    )
+    newer.add_argument("--target", help="project or workspace root (default: current directory)")
+    newer.add_argument("--workspace", action="store_true", help="not needed; workspaces are recognized")
+    newer.add_argument("--dry-run", action="store_true", help="show every file difference and change nothing")
+    newer.add_argument(
+        "--non-interactive", action="store_true",
+        help="never prompt; preview only unless --yes is also given",
+    )
+    newer.add_argument(
+        "--yes", action="store_true",
+        help="with --non-interactive: authorize updating both the command and the project",
+    )
+    project = commands.add_parser(
+        update.PROJECT_COMMAND, description="Used by `specfactory update`; not meant to be run directly.",
+    )
+    project.add_argument("--target")
+    project.add_argument("--workspace", action="store_true")
+    project.add_argument("--diff", action="store_true")
+    project.add_argument("--apply", metavar="FINGERPRINT")
     upgrade = commands.add_parser(
         "upgrade",
-        help="inspect or recover an interrupted upgrade; automatic upgrades are disabled",
-        description="Automatic upgrades are disabled since v0.1.6. Use --recover for interrupted upgrades.",
+        description="Use `specfactory update` to update. This command only recovers an upgrade that was "
+                    "interrupted in an early release, with --recover.",
     )
     upgrade.add_argument("--target", help="installation root (default: current directory)")
     upgrade.add_argument("--dry-run", action="store_true", help="read-only preview; no prompts or writes")
@@ -638,8 +684,9 @@ def _build_parser():
     )
     upgrade.add_argument("--recover", action="store_true", help="restore the backup of an interrupted upgrade")
     refresh = commands.add_parser(
-        "refresh", help="review and refresh managed files from the installed package",
-        description="Preview managed-file updates, including files new in this package for providers "
+        "refresh",
+        description="Most people need `specfactory update` instead. This updates only the project, from the "
+                    "installed version, and can replace files you have edited. Preview managed-file updates, including files new in this package for providers "
                     "already installed, and confirm them once. Never adds a provider.",
     )
     refresh.add_argument("--target", help="installation root (default: current directory)")
@@ -658,7 +705,7 @@ def _resolve_target(given, cwd):
 def main(
     argv=None, *, stdin=None, stdout=None, environment=None, which=None, query_runner=None,
     setup_runner=None, script_runner=None, input_fn=None, interactive=None, cwd=None,
-    spec_kit_runner=None,
+    spec_kit_runner=None, update_runner=None,
 ):
     if stdout is None:
         stdout = sys.stdout
@@ -700,7 +747,7 @@ def main(
         emit(problem)
         return EXIT_REFUSED
 
-    if arguments.command == "refresh":
+    if arguments.command in ("refresh", "update", update.PROJECT_COMMAND):
         if interactive is None:
             stream = stdin or sys.stdin
             interactive = bool(getattr(stream, "isatty", lambda: False)())
@@ -710,8 +757,20 @@ def main(
             environment=environment, which=which or readiness.make_path_lookup(environment, absolute_only=True),
             query=query_runner or _default_query, setup=setup_runner or _default_setup,
             script=script_runner or _default_script, workspace=arguments.workspace,
-                    )
-        return _refresh(arguments, target, onboarding)
+        )
+        if arguments.command == "refresh":
+            return _refresh(arguments, target, onboarding)
+        if arguments.command == update.PROJECT_COMMAND:
+            return update.project_command(arguments, target, onboarding, _root_problem)
+        onboarding.interactive = interactive and not arguments.dry_run and not arguments.non_interactive
+        try:
+            return update.Update(arguments, target, onboarding, _root_problem, runner=update_runner)()
+        except KeyboardInterrupt:
+            emit("")
+            return onboarding.stop(
+                EXIT_INCOMPLETE if onboarding.changes else EXIT_REFUSED,
+                "Interrupted. Run `specfactory update` again to continue.",
+            )
 
     if arguments.command == "upgrade":
         if interactive is None:
@@ -816,14 +875,11 @@ def _init_with_prompts(onboarding, found):
         return onboarding.stop(EXIT_REFUSED, "Cancelled.")
     plan = onboarding.preview_engine(found)
     if plan.returncode:
-        if onboarding.has_outdated_files(plan):
-            emit("This project already has Spec Factory, and some of its files differ from this version. "
-                 "To review and update them, use `specfactory refresh`.")
         onboarding.show_problems(plan)
         return onboarding.stop(plan.returncode, "Stopped: Spec Factory cannot be installed yet.")
     if found.ready and _nothing_to_do(plan.stdout or ""):
-        emit("Spec Factory is already installed; there is nothing to add. To get newer files, use "
-             "`specfactory refresh`.")
+        emit("Spec Factory is already installed; there is nothing to add. To get a newer version, use "
+             "`specfactory update`.")
         return EXIT_OK
     onboarding.show_plan(found, plan)
     if not onboarding.approve("Continue?"):
@@ -961,8 +1017,8 @@ def _upgrade(arguments, target, *, stdout, environment, script, input_fn, intera
         print(text, file=stdout)
 
     if not arguments.recover:
-        emit("Automatic upgrades are disabled since v0.1.6. Nothing was written. Keep the existing installation "
-             "and use `specfactory init` in a separate location, then migrate approved changes side by side (see the README).")
+        emit("Nothing was changed. To update, run `specfactory update`. (`specfactory upgrade --recover` only "
+             "recovers an upgrade that was interrupted in an early release.)")
         return EXIT_REFUSED
 
     def approve(question):

@@ -150,7 +150,7 @@ class EngineerSelectionTests(unittest.TestCase):
             "**Both, one after the other**: only when each part is substantial enough to benefit",
             "Send a correction to the Engineer suited to the affected code, within the one consolidated remediation",
             "When it spans both sides, use the general-purpose Engineer",
-            "If a specialist is not installed, use Engineer and recommend `specfactory refresh`",
+            "If a specialist is not installed, use Engineer and recommend `specfactory update`",
         )
 
     def test_both_providers_are_told_that_specialists_inherit_the_engineer_model(self):

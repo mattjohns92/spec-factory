@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import difflib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,8 @@ import uuid
 
 from . import bundle
 
+BACKUPS = ".factory/refresh-backups"
+JOURNAL = "unfinished-update.json"
 LEAD_PROFILES = {
     "copilot": ".github/agents/factory-lead.agent.md",
     "claude": ".claude/agents/factory-lead.md",
@@ -35,6 +38,91 @@ class Inspection:
     manifest: bytes | None
     records: dict
     manifest_problem: str | None
+    written: frozenset = frozenset()  # (path, fingerprint) pairs written by an update that never finished
+
+
+@dataclass(frozen=True)
+class UpdatePlan:
+    """What `specfactory update` does with an inspection: edited and unknown files are never replaced."""
+
+    add: tuple[Entry, ...]
+    update: tuple[Entry, ...]
+    keep: tuple[Entry, ...]
+    finish: tuple[Entry, ...]  # already replaced by an interrupted update, but not yet recorded
+    conflicts: tuple[Entry, ...]
+
+
+def _lf(data):
+    return data.replace(b"\r\n", b"\n")
+
+
+def _offered(records):
+    """Return the paths that belong to the installed providers, including files new in this package.
+
+    A provider is installed when its Factory Lead profile is recorded. Requiring a complete asset group
+    instead would hide the files that older releases did not ship.
+    """
+    readiness = bundle.load_script("check_factory_readiness")
+    return {
+        *readiness.COMMON_MANAGED_FILES,
+        *(path for provider, lead in LEAD_PROFILES.items() if lead in records
+          for path in readiness.PROVIDER_FILES[provider]),
+    }
+
+
+def plan_update(inspection):
+    fingerprint = bundle.load_script("check_factory_readiness").fingerprint
+    offered = _offered(inspection.records)
+    groups = {"add": [], "update": [], "keep": [], "finish": [], "conflicts": []}
+    for entry in inspection.entries:
+        if not entry.owned and entry.path not in offered:
+            continue  # the user's own file for a provider that is not installed
+        if entry.classification == "new":
+            groups["add"].append(entry)
+        elif entry.classification == "outdated":
+            # Git may check a file out with other line endings; that alone is not an update.
+            if _lf(entry.observed) != _lf(entry.proposed):
+                groups["update"].append(entry)
+        elif entry.classification == "customized":
+            if _lf(entry.observed) == _lf(entry.proposed):
+                groups["finish"].append(entry)
+            elif ((entry.path, fingerprint(entry.observed)) in inspection.written
+                  and (not entry.preference or entry.preference.startswith("Preserve"))):
+                groups["update"].append(entry)  # an unfinished update wrote this, not the user
+            else:
+                groups["keep"].append(entry)
+        elif entry.classification == "unchanged":
+            if entry.reason:
+                groups["finish"].append(entry)
+        else:
+            groups["conflicts"].append(entry)
+    return UpdatePlan(**{name: tuple(entries) for name, entries in groups.items()})
+
+
+def plan_fingerprint(inspection, version):
+    """Identify a plan, so that another process applies it only if nothing has changed since."""
+    def digest(data):
+        return None if data is None else hashlib.sha256(data).hexdigest()
+
+    content = [version, digest(inspection.manifest)] + [
+        [e.path, e.classification, digest(e.observed), digest(e.proposed), e.reason]
+        for e in inspection.entries
+    ]
+    return hashlib.sha256(json.dumps(content).encode("utf-8")).hexdigest()
+
+
+def full_diff(entry):
+    """Return the complete difference for one file, ignoring line endings."""
+    def lines(data):
+        return _lf(data or b"").decode("utf-8", errors="backslashreplace").splitlines(keepends=True)
+
+    return "".join(
+        line if line.endswith("\n") else line + "\n" for line in difflib.unified_diff(
+            lines(entry.observed), lines(entry.proposed),
+            fromfile=entry.path + " (installed)" if entry.observed is not None else "(new file)",
+            tofile=entry.path + " (proposed)",
+        )
+    )
 
 
 def _unique_pairs(pairs):
@@ -187,14 +275,7 @@ def inspect(root, assets, children=(), *, installed_only=False):
         except (UnicodeError, ValueError, AttributeError, KeyError) as error:
             problem = f"invalid manifest: {error}"
 
-    # Files that are absent and unrecorded are offered only for providers already installed, meaning
-    # that their Factory Lead profile is recorded. Requiring a complete asset group instead would
-    # hide the files that older releases did not ship.
-    offered = {
-        *readiness.COMMON_MANAGED_FILES,
-        *(path for provider, lead in LEAD_PROFILES.items() if lead in records
-          for path in readiness.PROVIDER_FILES[provider]),
-    }
+    offered = _offered(records)  # absent, unrecorded files are offered only for installed providers
     entries = []
     for path, proposed in assets.items():
         if in_child(path):
@@ -236,14 +317,42 @@ def inspect(root, assets, children=(), *, installed_only=False):
             entries.append(Entry(path, classification, owned, current, proposed, recorded, reason, diff, preference))
             continue
         entries.append(Entry(path, classification, owned, current, proposed, recorded, reason, diff))
-    return Inspection(tuple(entries), manifest, records, problem)
+    return Inspection(tuple(entries), manifest, records, problem, _unfinished(root))
+
+
+def _unfinished(root):
+    """Read what updates that never finished had set out to write."""
+    written = set()
+    for path in Path(root, BACKUPS).glob(f"*/{JOURNAL}"):
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+            written.update((name, value) for name, value in document.items() if isinstance(value, str))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return frozenset(written)
+
+
+def interrupted_manifest(root):
+    """Return the newest saved install record, for a project whose own record is missing."""
+    name = bundle.load_script("check_factory_readiness").MANIFEST_PATH
+    base = Path(root, BACKUPS)
+    saved = [*base.glob(f"*/displaced/{name.replace('/', '_')}.*"), *base.glob(f"*/{name}")]
+    try:
+        return max(saved, key=lambda path: path.stat().st_mtime_ns, default=None)
+    except OSError:
+        return None
+
+
+def _long(path):
+    """Backup paths are much longer than project paths, and Windows limits ordinary ones to 260 characters."""
+    return bundle.load_script("upgrade_factory")._extended_path(path)
 
 
 def _mkdirs(root, relative, children):
     installer = bundle.load_script("install_factory")
     if not _safe_path(relative) or _inside_child(root, relative + "/item", children):
         raise OSError(f"{relative}: unsafe or child-repository directory")
-    current = root
+    current = _long(str(root))
     for part in relative.split("/"):
         current = os.path.join(current, part)
         problem = installer._ancestor_problem(current)
@@ -274,7 +383,7 @@ def _read_backup(path):
 def _backup(root, directory, relative, data):
     """Create an exclusive backup and compare its read-back bytes with the original."""
     installer = bundle.load_script("install_factory")
-    path = os.path.join(root, *directory.split("/"), *relative.split("/"))
+    path = _long(os.path.join(root, *directory.split("/"), *relative.split("/")))
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | installer._O_BINARY
     fd = os.open(path, flags, 0o600)
     installer._write_all(fd, data)
@@ -300,7 +409,7 @@ def _replacement(root, directory, relative, observed, proposed, children):
         upgrade._replace_file(path, proposed, check=check, create=True)
     else:
         _mkdirs(root, directory + "/displaced", children)
-        backup_dir = os.path.join(root, *directory.split("/"))
+        backup_dir = _long(os.path.join(root, *directory.split("/")))
         try:
             upgrade._replace_file(
                 path, proposed, check=check,
@@ -312,8 +421,16 @@ def _replacement(root, directory, relative, observed, proposed, children):
         raise OSError(f"{relative}: installed content could not be verified")
 
 
-def apply(root, preview, selected, children=(), *, emit=print):
-    """Apply reviewed actions with verified backups and conservative metadata."""
+def _manifest_payload(document):
+    return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def apply(root, preview, selected, children=(), *, emit=print, update=False):
+    """Apply reviewed actions with verified backups and conservative metadata.
+
+    `update` applies `plan_update` instead of `selected`, and leaves a state that a later update can
+    always finish, even if this one is interrupted.
+    """
     installer = bundle.load_script("install_factory")
     readiness = bundle.load_script("check_factory_readiness")
     assets = installer._read_source_files("both")
@@ -335,15 +452,23 @@ def apply(root, preview, selected, children=(), *, emit=print):
     conflicts = [e.path for e in preview.entries
                  if e.classification in ("blocked", "unknown") or
                  (e.classification == "unchanged" and e.reason)]
-    if not actions:
+    finish = ()
+    if update:
+        plan = plan_update(preview)
+        actions = [*plan.add, *plan.update]
+        conflicts = [entry.path for entry in plan.conflicts]
+        finish = plan.finish
+    if not actions and not finish:
         if conflicts:
             emit("Incomplete: unresolved conflicts.")
             return 1
         emit("No files require replacement.")
         return 0
 
-    directory = ".factory/refresh-backups/" + uuid.uuid4().hex
+    directory = BACKUPS + "/" + uuid.uuid4().hex[:12]
     records = dict(preview.records)
+    manifest = preview.manifest
+    interrupted = False
     failed = []
     completed = []
     try:
@@ -351,6 +476,19 @@ def apply(root, preview, selected, children=(), *, emit=print):
         if _observe(root, readiness.MANIFEST_PATH, children) != preview.manifest:
             raise OSError("manifest changed after preview")
         _backup(root, directory, readiness.MANIFEST_PATH, preview.manifest)
+        _backup(root, directory, ".gitignore", b"*\n")  # keep backups out of the user's commits
+        if update:
+            _backup(root, directory, JOURNAL, json.dumps(
+                {entry.path: readiness.fingerprint(entry.proposed) for entry in actions}).encode("utf-8"))
+        if update and any(entry.observed is None for entry in actions):
+            # Record new files before creating them. Otherwise an interruption would leave files that
+            # the next update could not recognize as its own.
+            records.update((entry.path, readiness.fingerprint(entry.proposed))
+                           for entry in actions if entry.observed is None)
+            document = json.loads(preview.manifest.decode("utf-8"), object_pairs_hook=_unique_pairs)
+            document["files"] = records
+            manifest = _manifest_payload(document)
+            _replacement(root, directory, readiness.MANIFEST_PATH, preview.manifest, manifest, children)
     except OSError as error:
         emit(f"Failed: {readiness.MANIFEST_PATH}: verified backup unavailable: {error}")
         emit(f"Incomplete. Available backup material: {os.path.join(root, *directory.split('/'))}")
@@ -358,7 +496,7 @@ def apply(root, preview, selected, children=(), *, emit=print):
 
     for entry in actions:
         try:
-            if _observe(root, readiness.MANIFEST_PATH, children) != preview.manifest:
+            if _observe(root, readiness.MANIFEST_PATH, children) != manifest:
                 raise OSError("manifest changed after preview")
             if _observe(root, entry.path, children) != entry.observed:
                 raise OSError("destination changed after preview")
@@ -372,12 +510,22 @@ def apply(root, preview, selected, children=(), *, emit=print):
             emit(f"Installed: {entry.path}")
         except (OSError, ValueError) as error:
             failed.append(entry.path)
+            if entry.path not in preview.records:
+                records.pop(entry.path, None)
             emit(f"Failed: {entry.path}: {error}")
+        except KeyboardInterrupt:
+            if not update:
+                raise
+            interrupted = True
+            emit(f"Interrupted at: {entry.path}")
+            break
 
-    if completed:
+    for entry in finish:
+        records[entry.path] = readiness.fingerprint(entry.proposed)
+    if completed or finish or manifest != preview.manifest:
         document = json.loads(preview.manifest.decode("utf-8"), object_pairs_hook=_unique_pairs)
         document["files"] = records
-        mixed = bool(failed or conflicts) or bool(
+        mixed = bool(failed or conflicts or interrupted) or bool(
             set(records) - set(assets) - {readiness.WORKSPACE_MANIFEST_PATH}
         ) or any(
             e.classification == "customized" and e.path not in completed
@@ -387,10 +535,15 @@ def apply(root, preview, selected, children=(), *, emit=print):
             for e in preview.entries
         )
         document["source_revision"] = "mixed" if mixed else installer._source_revision(readiness.default_runner)
-        payload = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        # "mixed" hides the version, which is still needed to avoid replacing newer files with older ones.
+        document["package"] = installer._source_revision(readiness.default_runner)
+        payload = _manifest_payload(document)
         try:
-            _replacement(root, directory, readiness.MANIFEST_PATH, preview.manifest, payload, children)
+            _replacement(root, directory, readiness.MANIFEST_PATH, manifest, payload, children)
             emit(f"Updated metadata: {readiness.MANIFEST_PATH}")
+            if update:
+                for journal in Path(root, BACKUPS).glob(f"*/{JOURNAL}"):
+                    journal.unlink()  # everything written is now recorded
         except (OSError, ValueError) as error:
             failed.append(readiness.MANIFEST_PATH)
             emit(f"Failed: {readiness.MANIFEST_PATH}: {error}; installed files may not match the manifest.")
@@ -398,6 +551,9 @@ def apply(root, preview, selected, children=(), *, emit=print):
     emit(f"Backup: {backup_path}")
     emit("To restore, copy a backed-up path to its original location after inspecting both versions; "
          "reconcile the manifest record with any restored older file.")
+    if interrupted:
+        emit("Interrupted before every file was updated.")
+        return 1
     if failed or conflicts:
         emit("Incomplete: resolve the reported conflicts or failures and inspect backups before retrying.")
         return 1

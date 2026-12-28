@@ -18,7 +18,7 @@ Also load `factory-ux-review`. Its rules for independence, safe data, the walkth
 
 Afterwards, stop the app if you started it. Compare the worktree with the state you noted, since browser tools can save screenshots there, and report any changes the audit left.
 
-If UX Designer is not installed, say so and recommend `specfactory refresh`. Do not present your own reading as an audit.
+If UX Designer is not installed, say so and recommend `specfactory update`. Do not present your own reading as an audit.
 
 ## UX Designer: audit
 

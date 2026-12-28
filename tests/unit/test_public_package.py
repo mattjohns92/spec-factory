@@ -14,7 +14,7 @@ from specfactory import bundle  # noqa: E402
 
 PACKAGE = PROJECT_ROOT / "src" / "specfactory"
 ASSETS = PACKAGE / "assets"
-CODE_FILES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py", "project_setup.py")
+CODE_FILES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py", "project_setup.py", "update.py")
 COPILOT_ADAPTERS = {
     ".github/agents/factory-lead.agent.md",
     ".github/agents/architect.agent.md",
