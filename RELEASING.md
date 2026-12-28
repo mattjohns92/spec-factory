@@ -71,6 +71,22 @@ The workflow uses these actions, pinned to exact commits. Review the changes and
 - To move from an earlier version, run `uv tool install --force specfactory` once, then `specfactory update` in each project. Projects from v0.1.8, v0.4.0, v0.6.0, v0.8.0 and v0.9.0 were updated this way in testing.
 - Tested on Windows only. Linux, macOS and live Copilot or Claude Code sessions are unverified. Known limitations are listed in the Feature 029 story records.
 
+### Candidate Verification
+
+- The candidate was built and tested from commit `0e06bec`. The release commit differs from it only in this file and the US-003 execution report, which are not packaged.
+- The full suite as discovered by `python -B -m unittest discover -s tests -t .` — **PASS**, 1152 tests, 7 skipped, exit 0. Every discovered test ran once on a clean LF checkout at a path without spaces, split across parallel processes by a local runner, so the distribution tests ran. Individual skip reasons were not printed.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check 94b977f HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- `twine check --strict` on both files — **PASS**.
+- The candidate wheel and sdist have 76 and 77 files, matching the tests' allowlists. They contain no tests, specs, release notes or local paths. All 64 bundled assets are byte-identical to their source files, and the bundle marker is `specfactory-0.10.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Real projects set up by the published v0.1.8, v0.4.0, v0.6.0, v0.8.0 and v0.9.0 wheels (14 projects across Copilot, Claude, both and Gitless workspaces) were updated with a wheel built from the same commit and a simulated newer release — **PASS**. One edited file per project was kept, every other managed file matched the new version, no other file changed, and a second update had nothing to do.
+- SHA-256 wheel: `7d71efe956bf7806183c677cfd0d76dd5df19606828c49886bf117d6e965519d`.
+- SHA-256 sdist: `730827dad4401dfee879d81955de4269bdefe91b9d3c60a7b48e9242449e241d`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 029 QA and Code Review — **PASS** for all three stories after blocking findings were corrected and re-checked. The owner accepted all three stories with their disclosed limitations. Installing from PyPI could not be verified before the first publication.
+
 ## v0.9.0 Release Notes
 
 - Adds Frontend Engineer and Backend Engineer (Feature 028) beside the general-purpose Engineer, for Copilot and Claude Code. They are generated from the Engineer profile, with the same rules and tools. Factory Lead chooses the Engineer from the nature of the work, defaults to the general-purpose Engineer, and does not ask the owner. A story that needs both specialists is done one after the other from a recorded contract, then verified and reviewed once. Only one Engineer edits a story at a time.
