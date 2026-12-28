@@ -548,11 +548,15 @@ def main(
     parser.add_argument("--workspace", action="store_true", help="install once at a Gitless root with multiple child repositories")
     parser.add_argument("--provider", choices=("copilot", "claude", "both"), default="copilot")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and change nothing")
+    # Used by `specfactory init` to find conflicts before it sets up Spec Kit.
+    parser.add_argument("--assume-spec-kit", action="store_true", help=argparse.SUPPRESS)
     try:
         arguments = parser.parse_args(argv)
     except SystemExit as error:
         return error.code if isinstance(error.code, int) else 2
 
+    if arguments.assume_spec_kit and not arguments.dry_run:
+        return refuse("Refused: --assume-spec-kit is only for --dry-run. Nothing was written.")
     if arguments.workspace and arguments.provider != "copilot":
         return refuse("Refused: workspace installation supports only --provider copilot. Nothing was written.")
 
@@ -637,7 +641,9 @@ def main(
                 "must be shareable.\nNothing was written. Adjust that ignore rule, then re-run."
             )
 
-    findings = _spec_kit_refusal(runner, target, which, arguments.provider)
+    findings = None
+    if not arguments.assume_spec_kit:
+        findings = _spec_kit_refusal(runner, target, which, arguments.provider)
     if findings:
         return refuse(
             f"Refused: this repository has no supported Spec Kit integration for "

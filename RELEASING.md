@@ -7,7 +7,7 @@ Spec Factory is developed and packaged from this repository root. The root `pypr
 Run the product unit tests:
 
 ```text
-python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli
+python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup
 ```
 
 The disposable installer workflow needs the `specify` CLI on `PATH` and otherwise skips. Distribution tests require `uv`, Git, and the pinned build dependencies available locally; they build the wheel and source distribution, install the wheel in a clean virtual environment, test without the source checkout, and exercise installation only in disposable projects.

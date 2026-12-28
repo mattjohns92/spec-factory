@@ -212,6 +212,8 @@ def default_runner(arguments, cwd, timeout):
         env=environment,
         capture_output=True,
         text=True,
+        encoding="utf-8",  # Git prints paths as UTF-8 whatever the Windows code page
+        errors="replace",
         shell=False,
         check=False,
         timeout=timeout,

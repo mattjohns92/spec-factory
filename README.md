@@ -2,51 +2,45 @@
 
 ## Quick Start
 
-Spec Factory adds Factory Lead and specialist agents for VS Code GitHub Copilot Chat and Claude Code, plus supporting scripts for an existing Spec Kit project. Its guided installer checks the project, shows the planned changes, and asks before installing; it does not run an autonomous coding agent or replace Spec Kit.
+Spec Factory adds Factory Lead and specialist agents for VS Code GitHub Copilot Chat and Claude Code, plus supporting scripts for a Git project that uses Spec Kit. Its installer checks the project, shows one plan, and asks once before changing anything; it does not run an autonomous coding agent or replace Spec Kit.
 
 ### Before You Start
 
 - Python 3.11 or newer, [`uv`](https://docs.astral.sh/uv/getting-started/installation/), and [Git](https://git-scm.com/downloads).
-- An existing project that is the root of a Git repository, with Spec Kit already initialized and the integration matching the selected Factory provider. The `specify` command is used for readiness checks; if it is missing, the installer can offer to install `specify-cli==1.0.6` with `uv` after asking permission.
+- A project folder that is the root of a Git repository. From v0.10.0, `init` sets up Spec Kit for you if the project has none. With v0.9.0 and earlier, set up Spec Kit yourself first.
 - For Copilot, [VS Code with GitHub Copilot Chat](https://code.visualstudio.com/docs/copilot/chat/copilot-chat) and access to Copilot. For Claude, Claude Code and its supported project access.
 
-The installer does not initialize or repair Spec Kit. If the project is not ready, set up or repair Spec Kit yourself, then run the installer again.
+The installer never repairs, upgrades or overwrites an existing Spec Kit setup. If it finds incomplete Spec Kit files, it lists them and stops before changing anything.
 
 ### Install
 
-Once v0.9.0 is published, open a terminal at the root of your existing Spec Kit project and use its wheel from GitHub Releases. Preview first, then install:
+Once v0.9.0 is published, open a terminal at the root of your Git project and use its wheel from GitHub Releases. Preview first, then install:
 
 ```powershell
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init --dry-run
 uvx --from "https://github.com/mattjohns92/spec-factory/releases/download/v0.9.0/specfactory-0.9.0-py3-none-any.whl" specfactory init
 ```
 
-The installer checks prerequisites and previews its plan. It asks separately before installing the Specify CLI (if needed) and before writing the Spec Factory files. It creates managed asset files only when absent, never overwrites existing assets, maintains the version-1 install manifest, and adds a local Git exclude entry for optional model preferences. Declining an action leaves that action unapplied.
+From v0.10.0, `init` shows one plan and asks once. Depending on what is missing, it will:
+
+1. Install the Spec Kit command (`specify-cli==1.0.6`) with `uv`.
+2. Set up Spec Kit in the project. Spec Kit asks before continuing in a folder that is not empty, and `init` answers "yes" for you. It never uses `--force`. Spec Kit may reformat existing agent settings, such as `.claude/settings.json`.
+3. Add the Spec Factory files, and a local Git exclude entry for optional model preferences.
+
+Existing Spec Factory files are never overwritten. If one of your files is in the way, `init` names it and stops before anything is set up. Declining the plan changes nothing. If a step fails, `init` says what was completed; run it again to continue.
+
+`--dry-run` lists every file without asking or changing anything. It may download Spec Kit to uv's cache to check an existing setup. Without a terminal, `init` only previews. `--non-interactive --yes` installs Spec Factory in a project whose Spec Kit already works; it never installs or sets up Spec Kit.
 
 ### Factory Provider Selection
 
-For a standard application Git repository, `specfactory init` installs the Copilot Factory assets
-by default. Select another Factory asset set with `--provider claude` or `--provider both`:
+From v0.10.0, `init` matches the project's active Spec Kit integration, Claude or Copilot. If the project has no Spec Kit, it asks which to use. (v0.9.0 and earlier default to Copilot.) Use `--provider` to choose yourself or to install both:
 
 ```powershell
 specfactory init --provider claude
 specfactory init --provider both
 ```
 
-Provider selection is additive: a later install adds the selected Factory-native roles, shared
-instructions, and skills without deleting previously installed provider assets. Existing managed
-files that conflict with the selected assets are reported and preserved for you to resolve. The
-version-1 install manifest retains records for all installed Factory providers.
-To add another provider later, run `specfactory init --provider claude` or
-`specfactory init --provider both`; provider selection is an explicit install operation.
-
-Factory provider assets are separate from Spec Kit's active integration. Copilot-only requires
-active Spec Kit Copilot, Claude-only requires active Spec Kit Claude, and Both works with either
-one active integration. If a selection does not match the active integration, installation is
-refused before project writes and identifies Spec Kit's native
-`specify integration switch <key>` action. Spec Factory never invokes that command or uses
-`--force`; switch integrations yourself and retry. Both installs both Factory adapters, not both
-Spec Kit integrations.
+Installing another provider later adds its files and keeps the existing ones. Spec Kit still has one active integration: Copilot-only needs active Spec Kit Copilot, Claude-only needs active Spec Kit Claude, and `both` works with either. If your choice does not match, `init` stops before changing anything. It never switches integrations; to do that yourself, see the next section.
 
 ### Choosing a Provider for the Next Feature
 
@@ -344,7 +338,7 @@ Roles are `architect`, `engineer`, `frontend-engineer`, `backend-engineer`, `qa-
 Requires Python 3.11 or newer and `uv`. Run the product unit tests with:
 
 ```text
-python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli
+python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup
 ```
 
 The disposable installer workflow requires the `specify` CLI. The distribution tests build and install from local artifacts; their pinned build dependencies must already be available for offline use.
@@ -359,6 +353,6 @@ MIT. See [LICENSE](LICENSE).
 
 ## Limitations
 
-- Spec Kit must already be initialized and its Copilot integration must be valid; the installer does not run `specify init` or use `--force`.
+- For a Git project, `init` sets up Spec Kit only when none is present (from v0.10.0). An existing setup must be valid, and a workspace must have a valid Copilot integration. `--force` is never used.
 - Managed-file refresh requires trustworthy installation metadata and explicit confirmation; uninstallation is not automated. Review the install manifest and `git status` before committing project changes.
 - Each release must include the approved license and a wheel whose version matches the release URL.
