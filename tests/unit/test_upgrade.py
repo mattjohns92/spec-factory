@@ -1228,8 +1228,8 @@ class UpgradeCliTests(unittest.TestCase):
         self.assertEqual(pending, [], "scripted answers were not all consumed")
         return code
 
-    def test_the_upgrade_command_is_offered_next_to_init(self):
-        self.assertEqual(list(cli._build_parser()._subparsers._group_actions[0].choices), ["init", "upgrade", "refresh"])
+    def test_the_upgrade_command_still_exists(self):
+        self.assertEqual(list(cli._build_parser()._subparsers._group_actions[0].choices), ["init", "update", "project-update", "upgrade", "refresh"])
 
     def test_recovery_dry_run_runs_only_the_engine_preview_and_never_asks(self):
         engine = FakeEngine()
@@ -1251,7 +1251,7 @@ class UpgradeCliTests(unittest.TestCase):
                 self.output = io.StringIO()
                 self.assertEqual(self.run_cli(engine, "upgrade", *flags, interactive=interactive), 2)
                 self.assertEqual(engine.calls, [])
-                self.assertIn("migrate approved changes side by side", self.output.getvalue())
+                self.assertIn("To update, run `specfactory update`", self.output.getvalue())
         self.assertEqual(self.prompts, [])
 
     def test_recovery_conflict_preview_is_returned_without_applying(self):

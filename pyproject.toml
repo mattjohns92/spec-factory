@@ -10,9 +10,9 @@ requires = [
 build-backend = "hatchling.build"
 
 [project]
-# GitHub Release distribution; PyPI registration is not required.
+# Published to GitHub Releases, then to PyPI; see RELEASING.md.
 name = "specfactory"
-version = "0.9.0"
+version = "0.10.0"
 description = "Guided installer for the interactive Software Factory (Spec Kit, GitHub Copilot, and Claude Code)."
 requires-python = ">=3.11"
 dependencies = []
@@ -32,6 +32,8 @@ only-include = [
     "src/specfactory/bundle.py",
     "src/specfactory/cli.py",
     "src/specfactory/refresh.py",
+    "src/specfactory/project_setup.py",
+    "src/specfactory/update.py",
     "src/specfactory/assets/BUNDLE_VERSION",
     "src/specfactory/assets/.github/agents/factory-lead.agent.md",
     "src/specfactory/assets/.github/agents/architect.agent.md",
@@ -111,6 +113,8 @@ only-include = [
     "src/specfactory/bundle.py",
     "src/specfactory/cli.py",
     "src/specfactory/refresh.py",
+    "src/specfactory/project_setup.py",
+    "src/specfactory/update.py",
     "src/specfactory/assets/BUNDLE_VERSION",
     "src/specfactory/assets/.github/agents/factory-lead.agent.md",
     "src/specfactory/assets/.github/agents/architect.agent.md",

@@ -1291,7 +1291,7 @@ class InstalledModeTests(unittest.TestCase):
         self.assertEqual(results["specialist-profiles"].status, readiness.PASS)
         self.assertEqual(results["install-manifest"].status, readiness.NOT_VERIFIED)
         self.assertIn(instructions, results["install-manifest"].finding)
-        self.assertIn("specfactory refresh", results["install-manifest"].next_step)
+        self.assertIn("specfactory update", results["install-manifest"].next_step)
 
         # An older installation that never had the file keeps a valid manifest.
         (self.root / instructions).unlink()

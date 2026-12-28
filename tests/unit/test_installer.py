@@ -292,6 +292,31 @@ class TargetValidationTests(InstallerTestCase):
         self.git("init", "--bare", "-q", str(bare))
         self.assert_refused_without_writing(bare)
 
+    def test_a_path_with_accents_is_accepted(self):
+        target = self.make_repo("José ü")
+        code, text = self.run_install(target, "--dry-run")
+        self.assertEqual(code, 0, text)
+
+    def test_assume_spec_kit_is_refused_outside_a_dry_run(self):
+        target = self.make_repo("plain", spec_kit=False)
+        before = self.tree_hash(target)
+        code, text = self.run_install(target, "--assume-spec-kit")
+        self.assertEqual(code, 2)
+        self.assertIn("only for --dry-run", text)
+        self.assertEqual(self.tree_hash(target), before)
+
+    def test_assume_spec_kit_skips_only_the_spec_kit_check(self):
+        target = self.make_repo("plain", spec_kit=False)
+        self.assertEqual(self.run_install(target, "--dry-run")[0], 2)
+        code, text = self.run_install(target, "--dry-run", "--assume-spec-kit")
+        self.assertEqual(code, 0, text)
+        clash = target / ".github/agents/engineer.agent.md"
+        clash.parent.mkdir(parents=True)
+        clash.write_text("mine", encoding="utf-8")
+        code, text = self.run_install(target, "--dry-run", "--assume-spec-kit")
+        self.assertEqual(code, 1)
+        self.assertIn("[conflict]  .github/agents/engineer.agent.md", text)
+
     def test_source_checkout_is_refused(self):
         source = self.make_repo("source", spec_kit=True)
         for relative in EXPECTED_MANAGED:

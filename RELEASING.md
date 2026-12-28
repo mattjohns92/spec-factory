@@ -7,7 +7,7 @@ Spec Factory is developed and packaged from this repository root. The root `pypr
 Run the product unit tests:
 
 ```text
-python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli
+python -m unittest tests.unit.test_installer tests.unit.test_agent_profiles tests.unit.test_readiness_check tests.unit.test_specialist_models tests.unit.test_public_package tests.unit.test_public_cli tests.unit.test_project_setup tests.unit.test_update tests.unit.test_release_check
 ```
 
 The disposable installer workflow needs the `specify` CLI on `PATH` and otherwise skips. Distribution tests require `uv`, Git, and the pinned build dependencies available locally; they build the wheel and source distribution, install the wheel in a clean virtual environment, test without the source checkout, and exercise installation only in disposable projects.
@@ -33,6 +33,59 @@ Inspect both archives against the tests' explicit file allowlists, record their 
 ## Publishing
 
 The public `v0.1.0` tag, release assets, and download URLs are immutable. Never replace or republish them. Increment the project version and matching bundle marker for every release candidate; publish only a new version and tag after the owner separately authorizes the reviewed commit and release. This document does not authorize commits, pushes, or publication.
+
+### Publishing to PyPI
+
+`uv tool install specfactory` and `specfactory update` get releases from PyPI. The `Publish to PyPI` workflow uploads the files of an existing GitHub release; it never rebuilds them. A PyPI version can never be replaced or reused. If a release is faulty, yank it on PyPI and publish a new version.
+
+For each release:
+
+1. Record the candidate verification below, with the wheel and sdist SHA-256 hashes, in the commit that will be tagged. The workflow compares the files with this record.
+2. Before the first release only, confirm that <https://pypi.org/project/specfactory/> does not exist before merging the README that names it. If publishing fails because someone else has taken the name, revert the README install commands at once.
+3. After the owner authorizes it, create the tag on `main` and the GitHub release with both files.
+4. From a checkout of the tag, check the downloaded files: `python scripts/check_release.py --tag v<version> --dist <folder>`.
+5. In GitHub, open Actions, then `Publish to PyPI`, then `Run workflow`. Keep the `main` branch and enter the tag.
+6. The workflow checks the tag, versions and hashes, then waits. The owner reviews the listed hashes and approves the `pypi` deployment. Nothing is uploaded before that.
+7. On a clean machine or with isolated `uv` folders, run `uv tool install specfactory` and `specfactory init`, and record the result.
+
+One-time setup by the owner: a PyPI account with two-factor authentication, a trusted publisher for owner `mattjohns92`, repository `spec-factory`, workflow `publish.yml` and environment `pypi`, and a GitHub environment named `pypi` with the owner as required reviewer, limited to the `main` branch. No password or token is stored. The workflow stops if the environment has no required reviewer or no branch limit. Approve only runs from `main` whose check job passed.
+
+The workflow uses these actions, pinned to exact commits. Review the changes and update both places when changing one.
+
+| Action | Version | Commit | Licence | Purpose |
+| --- | --- | --- | --- | --- |
+| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` | MIT | Read the tagged release record |
+| `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | MIT | Pass the checked files to the publish job |
+| `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | MIT | Receive the checked files |
+| `pypa/gh-action-pypi-publish` | v1.14.3 | `7245906fb61fa33a13554f9d5fb856fe61758086` | BSD-3-Clause | Upload with PyPI trusted publishing |
+
+## v0.10.0 Release Notes
+
+- Installs by name (Feature 029): `uv tool install specfactory`, once per computer. Releases are now also published to PyPI.
+- `specfactory init` takes a Git project from nothing to ready. It installs the Spec Kit command and sets up Spec Kit when they are missing, after one plan and one confirmation. It never uses `--force`, and never repairs, upgrades, switches or overwrites an existing Spec Kit setup.
+- `init` follows the project's active Spec Kit integration, and asks only when there is none. It previously defaulted to Copilot. It no longer asks about models.
+- `specfactory update` updates the command and then the current project, after one summary and one confirmation. Edited and unknown files are kept and listed. `--dry-run` shows every difference.
+- `refresh` and `upgrade` still work but are hidden from help. `refresh` can replace files you have edited. `upgrade` is only for `--recover`.
+- Project paths with accented characters now work on Windows, and so do longer project paths when updating.
+- Backups made while updating no longer appear in `git status`.
+- To move from an earlier version, run `uv tool install --force specfactory` once, then `specfactory update` in each project. Projects from v0.1.8, v0.4.0, v0.6.0, v0.8.0 and v0.9.0 were updated this way in testing.
+- Tested on Windows only. Linux, macOS and live Copilot or Claude Code sessions are unverified. Known limitations are listed in the Feature 029 story records.
+
+### Candidate Verification
+
+- The candidate was built and tested from commit `0e06bec`. The release commit differs from it only in this file and the US-003 execution report, which are not packaged.
+- The full suite as discovered by `python -B -m unittest discover -s tests -t .` — **PASS**, 1152 tests, 7 skipped, exit 0. Every discovered test ran once on a clean LF checkout at a path without spaces, split across parallel processes by a local runner, so the distribution tests ran. Individual skip reasons were not printed.
+- `python -B scripts/validate_specialist_profiles.py` — **PASS**, exit 0.
+- `git diff --check 94b977f HEAD` — **PASS**, exit 0.
+- `uv build --offline --wheel --sdist --require-hashes --build-constraint ./build-constraints.txt --out-dir <empty-output-directory> .` — **PASS**.
+- `twine check --strict` on both files — **PASS**.
+- The candidate wheel and sdist have 76 and 77 files, matching the tests' allowlists. They contain no tests, specs, release notes or local paths. All 64 bundled assets are byte-identical to their source files, and the bundle marker is `specfactory-0.10.0`.
+- Rebuilding the wheel from the extracted sdist outside the checkout produced a byte-identical wheel.
+- Real projects set up by the published v0.1.8, v0.4.0, v0.6.0, v0.8.0 and v0.9.0 wheels (14 projects across Copilot, Claude, both and Gitless workspaces) were updated with a wheel built from the same commit and a simulated newer release — **PASS**. One edited file per project was kept, every other managed file matched the new version, no other file changed, and a second update had nothing to do.
+- SHA-256 wheel: `7d71efe956bf7806183c677cfd0d76dd5df19606828c49886bf117d6e965519d`.
+- SHA-256 sdist: `730827dad4401dfee879d81955de4269bdefe91b9d3c60a7b48e9242449e241d`.
+- Build environment: Python 3.11.0; uv 0.12.13 on Windows AMD64.
+- Feature 029 QA and Code Review — **PASS** for all three stories after blocking findings were corrected and re-checked. The owner accepted all three stories with their disclosed limitations. Installing from PyPI could not be verified before the first publication.
 
 ## v0.9.0 Release Notes
 

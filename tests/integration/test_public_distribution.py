@@ -38,7 +38,7 @@ import specialist_models  # noqa: E402  (the checkout's helper: source of truth 
 with open(PROJECT_ROOT / "pyproject.toml", "rb") as _handle:
     VERSION = tomllib.load(_handle)["project"]["version"]
 
-CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py")
+CODE_MODULES = ("__init__.py", "__main__.py", "bundle.py", "cli.py", "refresh.py", "project_setup.py", "update.py")
 ASSET_FILES = (
     "BUNDLE_VERSION",
     ".claude/agents/architect.md",
@@ -291,6 +291,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "config.json"), encoding="utf-8") as handle:
     CONFIG = json.load(handle)
 NAME, ARGS = sys.argv[1], sys.argv[2:]
+CACHED = ["tool", "run", "--from", "specify-cli==1.0.6", "specify"]
+if NAME == "uv" and ARGS[:5] == CACHED:
+    NAME, ARGS = "specify", ARGS[5:]
 
 
 def record(code, note=""):
@@ -306,15 +309,31 @@ if NAME == "specify":
         record(0)
     if ARGS == ["integration", "status", "--json"]:
         if os.path.isfile(os.path.join(".specify", "fake-integration")) or CONFIG["integration_always"]:
+            try:
+                with open(os.path.join(".specify", "fake-integration"), encoding="utf-8") as handle:
+                    active = handle.read().strip()
+            except OSError:
+                active = "copilot"
             print(json.dumps({
-                "status": "ok", "default_integration": "copilot",
-                "installed_integrations": ["copilot"], "missing_managed_files": 0,
+                "status": "ok", "default_integration": active,
+                "installed_integrations": [active], "missing_managed_files": 0,
                 "modified_managed_files": 0, "invalid_manifest_paths": 0,
                 "unchecked_manifests": 0, "findings": [],
             }))
             record(0)
         print("no integration", file=sys.stderr)
         record(1)
+    if ARGS[:3] == ["init", "--here", "--integration"]:
+        if sys.stdin.readline().strip() != "y" or CONFIG["init_cancelled"]:
+            print("Operation cancelled")
+            record(0)
+        for relative in CONFIG["speckit_files"]:
+            os.makedirs(os.path.dirname(relative), exist_ok=True)
+            with open(relative, "w", encoding="utf-8") as handle:
+                handle.write("fake\n")
+        with open(os.path.join(".specify", "fake-integration"), "w", encoding="utf-8") as handle:
+            handle.write(ARGS[3])
+        record(0)
 elif NAME == "uv":
     if ARGS == ["tool", "install", "specify-cli==1.0.6"]:
         if CONFIG["uv_fail"]:
@@ -706,7 +725,7 @@ class World:
 
     def set_config(self, **changes):
         config = {
-            "uv_fail": False, "uv_installs_specify": True,
+            "uv_fail": False, "uv_installs_specify": True, "init_cancelled": False,
             "speckit_files": list(readiness.SPECKIT_FILES), "bin": str(self.bin), "integration_always": False,
         }
         path = self.fakes / "config.json"
@@ -723,7 +742,7 @@ class World:
         for relative in (*readiness.SPECKIT_FILES, ".specify/fake-integration"):
             path = self.project / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fake\n", encoding="utf-8")
+            path.write_text("copilot\n", encoding="utf-8")
 
     def environment(self):
         return scrubbed_environment([ARTIFACTS.bin, self.bin, ARTIFACTS.git_directory])
@@ -913,7 +932,7 @@ class B1CleanWheelInstallTests(WorldTestCase):
         before = world.installed_paths()
         result = world.cli("--non-interactive", "--yes")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Software Factory is installed.", result.stdout)
+        self.assertIn("Spec Factory is installed.", result.stdout)
         self.assertIn("Verdict: ready with limitations", result.stdout)
         self.assertInstalled(world, before)
         self.assertNoCheckoutPaths(result.stdout, result.stderr)
@@ -927,7 +946,7 @@ class B1CleanWheelInstallTests(WorldTestCase):
         for relative in (*readiness.SPECKIT_FILES, ".specify/fake-integration"):
             path = workspace / relative
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("fake\n", encoding="utf-8")
+            path.write_text("copilot\n", encoding="utf-8")
         children = [workspace / "clients/web", workspace / "services/api"]
         for child in children:
             child.mkdir(parents=True)
@@ -949,7 +968,7 @@ class B1CleanWheelInstallTests(WorldTestCase):
             cwd=workspace, environment=world.environment(),
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Software Factory is installed.", result.stdout)
+        self.assertIn("Spec Factory is installed.", result.stdout)
         self.assertIn("Verdict: ready with limitations", result.stdout)
         self.assertNoCheckoutPaths(result.stdout, result.stderr)
         self.assertEqual({child: snapshot(child) for child in children}, before)
@@ -1025,18 +1044,15 @@ class B2GuidedInstallTests(WorldTestCase):
     def test_b2_plan_is_shown_then_one_install_approval_then_install(self):
         world = World()
         before = world.installed_paths()
-        outcome = world.guided(["init"], ["y", ""])
+        outcome = world.guided(["init"], ["y"])
         self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
-        install, models = outcome["prompts"]
-        self.assertIn("Install the Software Factory files", install["prompt"])
+        (install,) = outcome["prompts"]
+        self.assertEqual(install["prompt"], "Continue? [y/N]: ")
         self.assertFalse(any(install["present"][path] for path in (*MANAGED, MANIFEST)))
-        self.assertIn("Preset to configure now", models["prompt"])
         text = outcome["stdout"]
-        self.assertLess(text.index("Software Factory plan (from the installer; dry run):"), text.index("Result:"))
-        for relative in (*MANAGED, MANIFEST):
-            self.assertRegex(text, rf"\[create\]\s+{re.escape(relative)}")
-        self.assertRegex(text, r"Plan: \d+ create, 0 unchanged, 0 conflict")
-        self.assertIn("Verdict: ready with limitations", text)
+        self.assertIn(f"Add {len(MANAGED) + 1} Spec Factory files for Copilot", text)
+        self.assertLess(text.index("This will:"), text.index("Result:"))
+        self.assertIn("Readiness verdict: ready with limitations", text)
         self.assertIn("select 'Factory Lead'", text)
         self.assertIn("Not verified:", text)
         self.assertEqual(world.setup_calls(), [])
@@ -1049,7 +1065,7 @@ class B2GuidedInstallTests(WorldTestCase):
         outcome = world.guided(["init"], ["n"])
         self.assertEqual(outcome["code"], 2, outcome["stdout"])
         self.assertEqual(len(outcome["prompts"]), 1)
-        self.assertIn("Declined. Software Factory was not installed.", outcome["stdout"])
+        self.assertIn("Declined.", outcome["stdout"])
         self.assertUntouched(world, before)
         self.assertEqual(world.setup_calls(), [])
 
@@ -1063,53 +1079,51 @@ class B2GuidedInstallTests(WorldTestCase):
         self.assertIn("readiness is NOT READY", result.stdout)
         self.assertIn("[INFO] tool-copilot:", result.stdout)
         self.assertIn("[FAIL] interactive-hooks:", result.stdout)
-        self.assertNotIn("Software Factory is installed.", result.stdout)
+        self.assertNotIn("Spec Factory is installed.", result.stdout)
         self.assertEqual(world.installed_paths() & INSTALLED, INSTALLED)
 
     def test_b2_missing_copilot_cli_is_optional_for_installed_chat_workflow(self):
         world = World(copilot=False)
-        outcome = world.guided(["init"], ["y"])
-        self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
-        self.assertIn("[INFO] tool-copilot:", outcome["stdout"])
-        self.assertIn("use VS Code Copilot Chat (Copilot CLI is optional)", outcome["stdout"])
-        self.assertIn("Verdict: ready with limitations", outcome["stdout"])
+        result = world.cli("--non-interactive", "--yes")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("[INFO] tool-copilot:", result.stdout)
+        self.assertIn("use VS Code Copilot Chat (Copilot CLI is optional)", result.stdout)
+        self.assertIn("Verdict: ready with limitations", result.stdout)
 
 
 class B3MissingSpecKitTests(WorldTestCase):
     def test_b3_preview_with_missing_spec_kit_writes_nothing_and_runs_no_setup(self):
         world = World(speckit="missing")
         before = world.snapshot()
-        for argv in (["--dry-run"], ["--non-interactive"]):
+        for argv, code in ((["--dry-run"], 0), (["--non-interactive"], 2)):
             with self.subTest(argv=argv):
                 result = world.cli(*argv)
-                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-                self.assertIn("Not ready to install", result.stdout)
-                self.assertIn("initialize or repair it manually", result.stdout)
-                self.assertNotIn("Initialize Spec Kit", result.stdout)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertIn("Set up Spec Kit for Copilot", result.stdout)
+                self.assertRegex(result.stdout, r"Plan: \d+ create, 0 unchanged, 0 conflict")
                 self.assertNotIn("[y/N]", result.stdout)
         self.assertUntouched(world, before)
         self.assertEqual(world.setup_calls(), [])
 
-    def test_b3_missing_spec_kit_never_offers_automatic_initialization(self):
+    def test_b3_missing_spec_kit_is_set_up_with_one_confirmation(self):
         world = World(speckit="missing")
-        before = world.snapshot()
-        outcome = world.guided(["init"], [])
-        self.assertEqual(outcome["code"], 2, outcome["stdout"])
-        self.assertEqual(outcome["prompts"], [])
-        self.assertIn("Automatic initialization is unavailable without --force", outcome["stdout"])
-        self.assertIn("initialize or repair it manually", outcome["stdout"])
-        self.assertIn("No project changes were made.", outcome["stdout"])
-        self.assertUntouched(world, before)
-        self.assertEqual(world.setup_calls(), [])
+        outcome = world.guided(["init"], ["2", "y"])
+        self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
+        self.assertEqual(len(outcome["prompts"]), 2)
+        self.assertFalse(outcome["prompts"][1]["present"][".specify/memory/constitution.md"])
+        ((tool, args, cwd),) = world.setup_calls()
+        self.assertEqual((tool, args[:4]), ("specify", ["init", "--here", "--integration", "copilot"]))
+        self.assertTrue(os.path.samefile(cwd, world.project))
+        self.assertInstalled(world, {*readiness.SPECKIT_FILES, ".specify/fake-integration"})
 
-    def test_b3_git_only_project_is_not_offered_force_required_spec_kit_initialization(self):
+    def test_b3_cancelled_setup_that_exits_zero_does_not_install(self):
         world = World(speckit="missing")
+        world.set_config(init_cancelled=True)
         before = world.snapshot()
-        outcome = world.guided(["init"], [])
-        self.assertEqual(outcome["code"], 2, outcome["stdout"])
-        self.assertIn("without --force in a Git project", outcome["stdout"])
-        self.assertEqual(outcome["prompts"], [])
-        self.assertEqual(world.setup_calls(), [])
+        outcome = world.guided(["init"], ["2", "y"])
+        self.assertEqual(outcome["code"], 1, outcome["stdout"])
+        self.assertIn("Operation cancelled", outcome["stdout"])
+        self.assertIn("No project changes were made.", outcome["stdout"])
         self.assertUntouched(world, before)
 
     def test_b3_incomplete_spec_kit_is_never_repaired_or_force_reinitialized(self):
@@ -1118,85 +1132,54 @@ class B3MissingSpecKitTests(WorldTestCase):
         outcome = world.guided(["init"], ["y", "y"])
         self.assertEqual(outcome["code"], 2, outcome["stdout"])
         self.assertEqual(outcome["prompts"], [])
-        self.assertIn("Automatic initialization is unavailable without --force", outcome["stdout"])
-        self.assertUntouched(world, before)
-        self.assertEqual(world.setup_calls(), [])
-
-
-class B4ManualSpecKitSetupTests(WorldTestCase):
-    def test_b4_missing_spec_kit_requires_manual_setup_before_factory_install(self):
-        world = World(speckit="missing")
-        before = world.snapshot()
-        outcome = world.guided(["init"], [])
-        self.assertEqual(outcome["code"], 2, outcome["stdout"])
-        self.assertEqual(outcome["prompts"], [])
-        self.assertIn("initialize or repair it manually", outcome["stdout"])
+        self.assertIn("never repairs or overwrites", outcome["stdout"])
         self.assertUntouched(world, before)
         self.assertEqual(world.setup_calls(), [])
 
 
 class B8MissingSpecifyCliTests(WorldTestCase):
-    def test_b8_declining_the_cli_install_invokes_nothing(self):
+    def test_b8_declining_the_plan_invokes_nothing(self):
         world = World(speckit="missing", specify=False, uv=True)
         before = world.snapshot()
-        outcome = world.guided(["init"], ["n"])
+        outcome = world.guided(["init"], ["2", "n"])
         self.assertEqual(outcome["code"], 2, outcome["stdout"])
-        self.assertEqual([p["prompt"] for p in outcome["prompts"]], ["Install the Specify CLI now? [y/N]: "])
-        self.assertIn("The Specify CLI was not installed.", outcome["stdout"])
+        self.assertEqual(len(outcome["prompts"]), 2)
+        self.assertIn("Install the Spec Kit command (specify-cli==1.0.6)", outcome["stdout"])
         self.assertEqual(world.setup_calls(), [])
         self.assertUntouched(world, before)
 
-    def test_b8_approved_cli_install_is_disclosed_rechecked_then_manual_setup_is_required(self):
+    def test_b8_one_confirmation_installs_the_command_spec_kit_and_factory(self):
         world = World(speckit="missing", specify=False, uv=True)
         world.add_tool("specify", staged=True)
-        before = world.snapshot()
-        outcome = world.guided(["init"], ["y"])
-        self.assertEqual(outcome["code"], 2, outcome["stdout"] + outcome["stderr"])
-        prompts = [p["prompt"] for p in outcome["prompts"]]
-        self.assertEqual(len(prompts), 1)
-        self.assertIn("Install the Specify CLI", prompts[0])
-        self.assertIn("tool install specify-cli==1.0.6", outcome["stdout"])
-        self.assertIn("official PyPI `specify-cli` package", outcome["stdout"])
-        self.assertIn("initialize or repair it manually", outcome["stdout"])
-        calls = world.setup_calls()
+        outcome = world.guided(["init"], ["2", "y"])
+        self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
+        self.assertEqual(len(outcome["prompts"]), 2)
         self.assertEqual(
-            [(tool, args) for tool, args, _ in calls],
-            [("uv", ["tool", "install", "specify-cli==1.0.6"])],
+            [(tool, args[:2]) for tool, args, _ in world.setup_calls()],
+            [("uv", ["tool", "install"]), ("specify", ["init", "--here"])],
         )
         entries = world.log()
         uv_index = next(i for i, e in enumerate(entries) if e["tool"] == "uv")
         after = [e["args"] for e in entries[uv_index + 1:]]
-        self.assertIn(["--version"], after, "the CLI must be re-checked after installation")
-        self.assertEqual({e["tool"] for e in entries}, {"uv", "specify"})
-        self.assertUntouched(world, before)
-
-    def test_b8_approved_cli_install_never_initializes_or_writes_project_files(self):
-        world = World(speckit="missing", specify=False, uv=True)
-        world.add_tool("specify", staged=True)
-        before = world.snapshot()
-        outcome = world.guided(["init"], ["y"])
-        self.assertEqual(outcome["code"], 2, outcome["stdout"])
-        self.assertEqual([tool for tool, _, _ in world.setup_calls()], ["uv"])
-        self.assertIn("Changes made so far: installed the Specify CLI.", outcome["stdout"])
-        self.assertIn("initialize or repair it manually", outcome["stdout"])
-        self.assertUntouched(world, before)
+        self.assertIn(["--version"], after, "the command must be re-checked after installation")
+        self.assertInstalled(world, {*readiness.SPECKIT_FILES, ".specify/fake-integration"})
 
     def test_b8_failed_cli_install_stops_without_spec_kit_or_factory_changes(self):
         world = World(speckit="missing", specify=False, uv=True)
         world.set_config(uv_fail=True)
         before = world.snapshot()
-        outcome = world.guided(["init"], ["y"])
+        outcome = world.guided(["init"], ["2", "y"])
         self.assertEqual(outcome["code"], 1, outcome["stdout"])
-        self.assertEqual(len(outcome["prompts"]), 1)
+        self.assertEqual(len(outcome["prompts"]), 2)
         self.assertEqual([tool for tool, _, _ in world.setup_calls()], ["uv"])
         self.assertUntouched(world, before)
 
     def test_b8_cli_not_on_path_after_install_stops_and_never_assumes_success(self):
         world = World(speckit="missing", specify=False, uv=True)
         world.set_config(uv_installs_specify=False)
-        outcome = world.guided(["init"], ["y"])
+        outcome = world.guided(["init"], ["2", "y"])
         self.assertEqual(outcome["code"], 1, outcome["stdout"])
-        self.assertEqual(len(outcome["prompts"]), 1)
+        self.assertEqual(len(outcome["prompts"]), 2)
         self.assertIn("still not on PATH", outcome["stdout"])
         self.assertEqual([tool for tool, _, _ in world.setup_calls()], ["uv"])
 
@@ -1237,11 +1220,11 @@ class B5NonInteractiveTests(WorldTestCase):
         result = world.cli()
         if os.name == "nt":
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-            self.assertIn("Declined. Software Factory was not installed.", result.stdout)
+            self.assertIn("Declined.", result.stdout)
         else:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("input is not a terminal", result.stdout)
-        self.assertNotIn("Software Factory is installed.", result.stdout)
+        self.assertNotIn("Spec Factory is installed.", result.stdout)
         self.assertUntouched(world, before)
         self.assertEqual(world.setup_calls(), [])
 
@@ -1272,7 +1255,7 @@ class B5NonInteractiveTests(WorldTestCase):
                 result = world.cli("--non-interactive", "--yes")
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertNotIn("[y/N]", result.stdout)
-                self.assertIn("complete Spec Kit setup manually", result.stdout)
+                self.assertIn("needs a working Spec Kit", result.stdout)
                 self.assertUntouched(world, before)
                 self.assertEqual(world.setup_calls(), [])
 
@@ -1318,7 +1301,7 @@ class B6ConflictAndModelTests(WorldTestCase):
                     self.assertRegex(text, rf"\[conflict\]\s+{re.escape(relative)}")
                 if outcome:
                     self.assertEqual(outcome["prompts"], [], "no install approval may be requested with conflicts")
-                self.assertNotIn("Software Factory is installed.", text)
+                self.assertNotIn("Spec Factory is installed.", text)
                 self.assertUntouched(world, before)
                 for relative, data in conflicts.items():
                     self.assertEqual((world.project / relative).read_bytes(), data)
@@ -1346,73 +1329,23 @@ class B6ConflictAndModelTests(WorldTestCase):
         result = world.cli("--non-interactive", "--yes")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(path.read_bytes(), content)
-        self.assertIn("Existing preferences were found and are left unchanged", result.stdout)
+        self.assertIn("existing model preferences were left unchanged", result.stdout)
         self.assertNotIn("my-private-model", result.stdout + result.stderr)
         self.assertEqual(world.git("check-ignore", "--no-index", PREFERENCES).returncode, 0)
 
-    def test_b6_guidance_lists_every_preset_mapping_exactly_as_the_helper_defines_them(self):
+    def test_b6_install_asks_no_model_question_and_exposes_no_model_identifier(self):
         world = World()
-        result = world.cli("--non-interactive", "--yes")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        outcome = world.guided(["init"], ["y"])
+        self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
+        self.assertEqual(len(outcome["prompts"]), 1)
         installed_helper = (world.project / "scripts" / "specialist_models.py").read_text(encoding="utf-8")
         self.assertEqual(lf(installed_helper.encode()), lf((REPOSITORY_ROOT / "scripts" / "specialist_models.py").read_bytes()))
-        for name, mapping in specialist_models.PRESETS.items():
-            roles = ", ".join(f"{role}={tier}" for role, tier in mapping.items())
-            marker = " (helper default)" if name == specialist_models.DEFAULT_PRESET else ""
-            self.assertIn(f"  {name}{marker}: {roles}", result.stdout)
-        self.assertIn("'quality-first' uses the 'quality' tier for every role and may cost more", result.stdout)
-        self.assertIn("python scripts/specialist_models.py set-preset <preset>", result.stdout)
-        self.assertIn("set-tier <tier> <model-id>", result.stdout)
-        # Nothing was configured, and no model identifier appears in output or any new file.
+        self.assertIn("python scripts/specialist_models.py --help", outcome["stdout"])
         self.assertFalse((world.project / ".factory").exists())
-        combined = result.stdout + result.stderr + "".join(
+        combined = outcome["stdout"] + outcome["stderr"] + "".join(
             (world.project / relative).read_text(encoding="utf-8", errors="replace") for relative in INSTALLED
         )
         self.assertIsNone(MODEL_IDENTIFIER.search(combined.encode("utf-8")))
-
-    def test_b6_skipping_interactive_model_setup_creates_no_preferences(self):
-        world = World()
-        outcome = world.guided(["init"], ["y", ""])
-        self.assertEqual(outcome["code"], 0, outcome["stdout"])
-        self.assertIn("Model setup skipped", outcome["stdout"])
-        self.assertFalse((world.project / ".factory").exists())
-
-    def test_b6_each_preset_asks_only_for_its_own_tiers_and_writes_only_user_supplied_ids(self):
-        for preset, mapping in specialist_models.PRESETS.items():
-            with self.subTest(preset=preset):
-                needed = [tier for tier in specialist_models.TIERS if tier in set(mapping.values())]
-                world = World()
-                answers = ["y", preset] + [f"user-model-{tier}" for tier in needed] + ["y"]
-                outcome = world.guided(["init"], answers)
-                self.assertEqual(outcome["code"], 0, outcome["stdout"] + outcome["stderr"])
-                asked = [
-                    re.search(r"tier '(\w+)'", p["prompt"]).group(1)
-                    for p in outcome["prompts"] if "Model ID for tier" in p["prompt"]
-                ]
-                self.assertEqual(asked, needed, "no tier outside the preset's mapping may be requested")
-                self.assertEqual(outcome["unused"], [])
-                preferences = json.loads((world.project / PREFERENCES).read_text(encoding="utf-8"))
-                self.assertEqual(preferences["preset"], preset)
-                for tier in specialist_models.TIERS:
-                    expected = f"user-model-{tier}" if tier in needed else None
-                    self.assertEqual(preferences["tiers"].get(tier), expected)
-                self.assertEqual(world.git("check-ignore", "--no-index", PREFERENCES).returncode, 0)
-                status = world.git("status", "--porcelain", "--untracked-files=all").stdout
-                self.assertNotIn("model-preferences", status)
-
-    def test_b6_declining_the_preferences_write_creates_nothing(self):
-        world = World()
-        outcome = world.guided(["init"], ["y", "balanced", "user-model", "n"])
-        self.assertEqual(outcome["code"], 0, outcome["stdout"])
-        self.assertIn("Declined; preferences were not created.", outcome["stdout"])
-        self.assertFalse((world.project / ".factory").exists())
-
-    def test_b6_an_invalid_model_id_is_ignored_and_creates_nothing(self):
-        world = World()
-        outcome = world.guided(["init"], ["y", "balanced", "--bad id--"])
-        self.assertEqual(outcome["code"], 0, outcome["stdout"])
-        self.assertIn("is not a valid model ID", outcome["stdout"])
-        self.assertFalse((world.project / ".factory").exists())
 
 
 if __name__ == "__main__":

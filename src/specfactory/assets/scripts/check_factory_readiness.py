@@ -212,6 +212,8 @@ def default_runner(arguments, cwd, timeout):
         env=environment,
         capture_output=True,
         text=True,
+        encoding="utf-8",  # Git prints paths as UTF-8 whatever the Windows code page
+        errors="replace",
         shell=False,
         check=False,
         timeout=timeout,
@@ -747,7 +749,7 @@ def check_install_manifest(root, runner):
         unverified.append((
             f"{COPILOT_INSTRUCTIONS}: present but not recorded in the install manifest, "
             "so it may be stale or not from Spec Factory",
-            f"inspect {COPILOT_INSTRUCTIONS}, move it elsewhere, then run specfactory refresh "
+            f"inspect {COPILOT_INSTRUCTIONS}, move it elsewhere, then run specfactory update "
             "to install the packaged version",
         ))
     ignore_problem = None
